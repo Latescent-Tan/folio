@@ -1,4 +1,5 @@
 import { AlertCircle, ArrowRight, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export interface BalanceBannerItem {
   id: string;
@@ -19,6 +20,7 @@ export function BalanceWarningBanner({
   onOpenSettings,
   onDismissSimulated,
 }: BalanceWarningBannerProps) {
+  const { t } = useI18n();
   if (items.length === 0) return null;
 
   return (
@@ -28,16 +30,16 @@ export function BalanceWarningBanner({
           {items.map((item) => (
             <div key={item.id} className="flex flex-wrap items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-[#C27803]" />
-              <span className="font-medium">{item.slotTitle}：</span>
+              <span className="font-medium">{item.slotTitle}:</span>
               <span>{item.text}</span>
               {item.tier === 'estimate_80' && (
                 <span className="rounded bg-[#FDECC8] px-1.5 py-0.5 text-xs text-[var(--sem-warn-fg)]">
-                  仅为估算，以官方账单为准
+                  {t('common.estimateDisclaimer')}
                 </span>
               )}
               {item.isSimulated && (
                 <span className="rounded bg-[var(--surface-container)]/80 px-1.5 py-0.5 text-xs text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/20">
-                  模拟提醒
+                  {t('common.simulated')}
                 </span>
               )}
               {item.isSimulated && onDismissSimulated && (
@@ -45,7 +47,7 @@ export function BalanceWarningBanner({
                   type="button"
                   onClick={() => onDismissSimulated(item.id)}
                   className="inline-flex items-center rounded p-0.5 text-[var(--sem-warn-fg)]/70 hover:bg-[#FDECC8] hover:text-[var(--sem-warn-fg)]"
-                  aria-label="关闭模拟提醒"
+                  aria-label={t('common.dismissSim')}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -58,7 +60,7 @@ export function BalanceWarningBanner({
           onClick={onOpenSettings}
           className="inline-flex shrink-0 items-center gap-1 self-start rounded-lg bg-[var(--surface-container)] px-3 py-1.5 text-xs font-medium text-[var(--sem-warn-fg)] shadow-xs ring-1 ring-[#F2D29B] transition hover:bg-[#FFF3D6] sm:self-center"
         >
-          查看余额与设置
+          {t('common.viewBalanceSettings')}
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>

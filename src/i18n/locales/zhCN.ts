@@ -1,3 +1,5 @@
+import { pagesZhCN } from './pages/zhCN';
+
 export const zhCN = {
   // 应用与导航
   'app.name': 'Folio',
@@ -260,6 +262,7 @@ export const zhCN = {
   'stylus.switchedToEraser': '已切换至精准橡皮擦',
   'stylus.switchedToPen': '已切换回{brush}',
   'stylus.autoPalmOn': '已感应手写笔，自动开启防误触',
+  ...pagesZhCN,
 } as const;
 
 export type TranslationKey = keyof typeof zhCN;

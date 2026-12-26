@@ -1,6 +1,7 @@
 import { FlaskConical, RotateCcw } from 'lucide-react';
 import { classifyAiError, type ClassifiedAiError } from '../../services/ai/errorGuard';
 import type { BalanceBannerItem } from '../../components/BalanceWarningBanner';
+import { useI18n } from '../../i18n';
 
 interface SimulationPanelProps {
   onSimulateError: (error: ClassifiedAiError) => void;
@@ -15,6 +16,7 @@ export function SimulationPanel({
   onSimulateCors,
   onClearSimulations,
 }: SimulationPanelProps) {
+  const { t } = useI18n();
   const trigger402 = () => {
     onSimulateError(
       classifyAiError({
@@ -83,13 +85,13 @@ export function SimulationPanel({
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[var(--accent-on-container)]">
         <span className="inline-flex items-center gap-2">
           <FlaskConical className="h-4 w-4 text-[var(--accent-primary)]" />
-          验收自检 · 模拟报警演示（无需填写任何真实 API Key）
+          {t('sim.summary')}
         </span>
-        <span className="text-xs font-normal text-[var(--text-secondary)]">点击展开</span>
+        <span className="text-xs font-normal text-[var(--text-secondary)]">{t('sim.expand')}</span>
       </summary>
 
       <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-        你可以直接点击下方按钮，验证三层余额查询、80% 预算提醒、4 种主流欠费报错拦截弹窗，以及 CORS 跨域大白话说明卡。所有操作均为本地模拟，不会发出网络请求。
+        {t('sim.desc')}
       </p>
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -98,28 +100,28 @@ export function SimulationPanel({
           onClick={trigger402}
           className="rounded-lg border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-3 py-1.5 text-xs font-medium text-[var(--sem-danger-fg)] hover:bg-[#FEE2E2]"
         >
-          模拟 HTTP 402 弹窗
+          {t('sim.btn402')}
         </button>
         <button
           type="button"
           onClick={triggerOpenAi429}
           className="rounded-lg border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-3 py-1.5 text-xs font-medium text-[var(--sem-danger-fg)] hover:bg-[#FEE2E2]"
         >
-          模拟 OpenAI 429 欠费
+          {t('sim.btn429')}
         </button>
         <button
           type="button"
           onClick={triggerAnthropic400}
           className="rounded-lg border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-3 py-1.5 text-xs font-medium text-[var(--sem-danger-fg)] hover:bg-[#FEE2E2]"
         >
-          模拟 Anthropic 400 低余额
+          {t('sim.btn400')}
         </button>
         <button
           type="button"
           onClick={triggerGemini429}
           className="rounded-lg border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-3 py-1.5 text-xs font-medium text-[var(--sem-danger-fg)] hover:bg-[#FEE2E2]"
         >
-          模拟 Gemini 429 Billing
+          {t('sim.btnGemini')}
         </button>
         <button
           type="button"
@@ -127,14 +129,14 @@ export function SimulationPanel({
             onSimulateBanner({
               id: 'sim-tier1',
               tier: 'active_low',
-              slotTitle: '深度复盘模型（DeepSeek）',
-              text: '当前可用余额 ¥1.80，已低于你设置的警戒线 ¥5.00，记得及时充值。',
+              slotTitle: t('sim.tier1Slot'),
+              text: t('sim.tier1Text'),
               isSimulated: true,
             })
           }
           className="rounded-lg border border-[var(--sem-warn-fg)]/25 bg-[var(--sem-warn-bg)] px-3 py-1.5 text-xs font-medium text-[var(--sem-warn-fg)] hover:bg-[#FDECC8]"
         >
-          模拟 Tier 1 低余额横幅
+          {t('sim.btnTier1')}
         </button>
         <button
           type="button"
@@ -142,21 +144,21 @@ export function SimulationPanel({
             onSimulateBanner({
               id: 'sim-tier2',
               tier: 'estimate_80',
-              slotTitle: '拍题识图模型（OpenRouter）',
-              text: '本周期本地估算已用 $8.40 / 预算 $10.00（84%），已超过 80% 提醒线。',
+              slotTitle: t('sim.tier2Slot'),
+              text: t('sim.tier2Text'),
               isSimulated: true,
             })
           }
           className="rounded-lg border border-[var(--sem-warn-fg)]/25 bg-[var(--sem-warn-bg)] px-3 py-1.5 text-xs font-medium text-[var(--sem-warn-fg)] hover:bg-[#FDECC8]"
         >
-          模拟 Tier 2 达 80% 提醒
+          {t('sim.btnTier2')}
         </button>
         <button
           type="button"
           onClick={onSimulateCors}
           className="rounded-lg border border-[var(--accent-primary)]/25 bg-[var(--accent-container)]/45 px-3 py-1.5 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-container)]"
         >
-          模拟 CORS 跨域说明卡
+          {t('sim.btnCors')}
         </button>
         <button
           type="button"
@@ -164,7 +166,7 @@ export function SimulationPanel({
           className="inline-flex items-center gap-1 rounded-lg border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[#EFECE2]"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          清除模拟状态
+          {t('sim.btnClear')}
         </button>
       </div>
     </details>

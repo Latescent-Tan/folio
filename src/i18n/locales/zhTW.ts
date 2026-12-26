@@ -1,4 +1,5 @@
 import type { TranslationKey } from './zhCN';
+import { pagesZhTW } from './pages/zhTW';
 
 export const zhTW: Record<TranslationKey, string> = {
   'app.name': 'Folio',
@@ -247,4 +248,5 @@ export const zhTW: Record<TranslationKey, string> = {
   'stylus.switchedToEraser': '已切換至精準橡皮擦',
   'stylus.switchedToPen': '已切換回{brush}',
   'stylus.autoPalmOn': '已感應手寫筆，自動開啟防誤觸',
+  ...pagesZhTW,
 };

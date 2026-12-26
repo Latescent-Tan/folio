@@ -25,9 +25,9 @@ export function mapSdkToAndroidVersion(sdk: number): string {
 }
 
 const rawVersionName =
-  typeof __APP_VERSION_NAME__ !== 'undefined' ? __APP_VERSION_NAME__ : '1.0.0';
+  typeof __APP_VERSION_NAME__ !== 'undefined' ? __APP_VERSION_NAME__ : '1.0.1';
 const rawVersionCode =
-  typeof __APP_VERSION_CODE__ !== 'undefined' ? __APP_VERSION_CODE__ : 9;
+  typeof __APP_VERSION_CODE__ !== 'undefined' ? __APP_VERSION_CODE__ : 10;
 const rawPkgVersion =
   typeof __PKG_VERSION__ !== 'undefined' ? __PKG_VERSION__ : '1.0.0';
 const rawMinSdk =
@@ -65,6 +65,7 @@ export const CORE_OPEN_SOURCE_LICENSES: OpenSourceLicenseEntry[] = [
   { name: 'exceljs', version: '4.4.0', license: 'MIT', role: 'Excel Parsing' },
   { name: 'docx-preview', version: '0.4.1', license: 'Apache-2.0', role: 'Word Preview' },
   { name: 'pptx-preview', version: '1.0.7', license: 'ISC', role: 'PPTX Preview' },
+  { name: '@p10node/office-engine', version: '0.23.0', license: 'MIT', role: 'Legacy Office Parser' },
   { name: 'foliate-js', version: '1.0.1', license: 'MIT', role: 'Ebook Reader' },
   { name: 'jszip', version: '3.10.2', license: 'MIT', role: 'ZIP Backup & CBZ' },
   { name: 'dompurify', version: '3.5.2', license: 'Apache-2.0', role: 'HTML XSS Filter' },

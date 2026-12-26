@@ -83,6 +83,17 @@ export function setRuntimeLocale(locale: AppLocale): void {
   }
 }
 
+export function formatLocaleDate(
+  timestamp: number,
+  locale: AppLocale = runtimeLocale,
+): string {
+  try {
+    return new Date(timestamp).toLocaleString(locale);
+  } catch {
+    return new Date(timestamp).toLocaleString();
+  }
+}
+
 export function translate(
   key: TranslationKey,
   vars?: Record<string, string | number>,

@@ -44,7 +44,20 @@ import { SafeMathMarkdown } from '../../components/SafeMathMarkdown';
 import { CorsNoticeCard } from '../../components/CorsNoticeCard';
 import { PageHero } from '../../components/PageHero';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
-import { useI18n } from '../../i18n';
+import {
+  LOCALE_DICTIONARIES,
+  SUPPORTED_LOCALES,
+  useI18n,
+  type TranslationKey,
+} from '../../i18n';
+
+const ERROR_REASON_KEY_MAP: Record<ErrorReason, TranslationKey> = {
+  概念模糊: 'reason.concept',
+  公式记混: 'reason.formula',
+  审题漏条件: 'reason.reading',
+  计算粗心: 'reason.calc',
+  无思路: 'reason.stuck',
+};
 
 type SolveStage = 'idle' | 'preparing' | 'waiting' | 'thinking' | 'streaming';
 
@@ -73,7 +86,7 @@ export function SnapSolvePage({
   onUsageUpdated,
   onSavedMistake,
 }: SnapSolvePageProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { isLandscapeWide } = useViewportLayout();
   const effectiveSlot = activeSolveSlot ?? visionConfig;
   const isSlotReady = Boolean(
@@ -107,11 +120,22 @@ export function SnapSolvePage({
 
   // 可编辑错题档案卡片字段
   const [showCardDraft, setShowCardDraft] = useState(false);
-  const [cardSubject, setCardSubject] = useState('高等数学');
+  const [cardSubject, setCardSubject] = useState(() => t('common.defaultMath'));
   const [cardTags, setCardTags] = useState<string[]>([]);
   const [newTagInput, setNewTagInput] = useState('');
   const [cardReason, setCardReason] = useState<ErrorReason>('概念模糊');
   const [cardPitfall, setCardPitfall] = useState('');
+
+  useEffect(() => {
+    setCardSubject((prev) => {
+      for (const loc of SUPPORTED_LOCALES) {
+        if (prev === LOCALE_DICTIONARIES[loc.code]['common.defaultMath']) {
+          return t('common.defaultMath');
+        }
+      }
+      return prev;
+    });
+  }, [locale, t]);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const albumInputRef = useRef<HTMLInputElement>(null);
@@ -166,7 +190,7 @@ export function SnapSolvePage({
       setOriginalSizeKB(compressed.originalSizeKB);
       setIsDemoSession(false);
     } catch (err) {
-      setInlineError(err instanceof Error ? err.message : '图片处理失败，请重试');
+      setInlineError(err instanceof Error ? err.message : t('snap.imgFail'));
     } finally {
       setIsCompressing(false);
     }
@@ -280,12 +304,12 @@ export function SnapSolvePage({
     }
 
     if (!imageDataUrl && !questionText.trim()) {
-      setInlineError('请先拍题/上传图片，或输入补充文字题目；也可以点击「载入演示题体验」。');
+      setInlineError(t('snap.emptyInputErr'));
       return;
     }
 
     if (!effectiveSlot || !isSlotReady) {
-      setInlineError('还没有配置拍题识图模型的 API Key，请先去「模型与 Key 设置」填写后再发起真实识图。');
+      setInlineError(t('snap.noKeyErr'));
       return;
     }
 
@@ -357,9 +381,9 @@ export function SnapSolvePage({
         const { cleanMarkdown, meta } = extractMistakeCardMeta(res.content);
         setAnalysisMarkdown(cleanMarkdown);
         applyDraftMeta(meta.subject, meta.tags, meta.errorReason, meta.pitfall);
-        setStoppedNotice('已停止生成，保留当前已输出内容（已按实际字数计入用量估算）。');
+        setStoppedNotice(t('snap.stoppedPartial'));
       } else {
-        setStoppedNotice('已取消本次生成。');
+        setStoppedNotice(t('snap.stoppedEmpty'));
       }
       return;
     }
@@ -380,7 +404,7 @@ export function SnapSolvePage({
 
     onUsageUpdated();
     const { cleanMarkdown, meta } = extractMistakeCardMeta(res.content ?? '');
-    setAnalysisMarkdown(cleanMarkdown || '模型已返回空内容，请尝试重新分析。');
+    setAnalysisMarkdown(cleanMarkdown || t('snap.emptyResponse'));
     applyDraftMeta(meta.subject, meta.tags, meta.errorReason, meta.pitfall);
   };
 
@@ -412,7 +436,7 @@ export function SnapSolvePage({
     }
 
     if (!effectiveSlot || !isSlotReady) {
-      setInlineError('当前未配置可用模型 Key，已先记录你的提问；配置后即可继续多轮追问。');
+      setInlineError(t('snap.followUpNoKey'));
       return;
     }
 
@@ -423,7 +447,7 @@ export function SnapSolvePage({
     const assistantMsgId = createUuid();
     setFollowUpMessages((prev) => [
       ...prev,
-      { id: assistantMsgId, role: 'assistant', content: '正在思考中…', createdAt: Date.now() },
+      { id: assistantMsgId, role: 'assistant', content: t('snap.followUpThinking'), createdAt: Date.now() },
     ]);
     setIsFollowingUp(true);
 
@@ -500,7 +524,7 @@ export function SnapSolvePage({
     setFollowUpMessages((prev) =>
       prev.map((m) =>
         m.id === assistantMsgId
-          ? { ...m, content: cleanMarkdown || '模型已返回空内容。' }
+          ? { ...m, content: cleanMarkdown || t('snap.emptyFollowUp') }
           : m,
       ),
     );
@@ -519,8 +543,8 @@ export function SnapSolvePage({
     const deviceId = await getDeviceId();
     await db.mistakes.add({
       uuid: createUuid(),
-      subject: cardSubject.trim() || '未分类科目',
-      tags: cardTags.length > 0 ? cardTags : ['待补充知识点'],
+      subject: cardSubject.trim() || t('common.uncategorized'),
+      tags: cardTags.length > 0 ? cardTags : [t('snap.defaultTag')],
       errorReason: cardReason,
       mastery: 'unmastered',
       imageDataUrl: imageDataUrl || undefined,
@@ -528,7 +552,7 @@ export function SnapSolvePage({
       questionText: questionText.trim() || undefined,
       solveMode: mode,
       analysisMarkdown,
-      pitfall: cardPitfall.trim() || '请补充这道题的核心避坑点。',
+      pitfall: cardPitfall.trim() || t('snap.defaultPitfall'),
       personalNote: '',
       followUpMessages: followUpMessages.length > 0 ? followUpMessages : undefined,
       createdAt: now,
@@ -538,7 +562,7 @@ export function SnapSolvePage({
       deviceId,
       sourceRef: { module: 'snap' },
     });
-    setSaveNotice('已保存到本地错题档案库！可以去「笔记与错题库」随时筛选复盘。');
+    setSaveNotice(t('snap.savedNotice'));
     onSavedMistake();
   };
 
@@ -617,14 +641,14 @@ export function SnapSolvePage({
       {usingFallbackForSolve && effectiveSlot && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--accent-container)] px-4 py-2.5 text-sm text-[var(--accent-on-container)]">
           <span>
-            当前拍题已临时切换为<strong>「备用兜底模型」</strong>（{effectiveSlot.model || '未填模型名'}）。
+            {t('snap.fallbackBanner', { model: effectiveSlot.model || t('snap.unnamedModel') })}
           </span>
           <button
             type="button"
             onClick={onResetSolveSlot}
             className="rounded-full bg-[var(--surface-base)] px-3 py-1 text-xs font-medium text-[var(--accent-primary)] transition active:scale-[0.97]"
           >
-            切回拍题识图主槽位
+            {t('snap.backToPrimary')}
           </button>
         </div>
       )}
@@ -712,14 +736,14 @@ export function SnapSolvePage({
               {isCompressing ? (
                 <div className="flex flex-col items-center gap-2 py-8 text-sm text-[var(--text-secondary)]">
                   <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-primary)]" />
-                  正在智能压缩（保持公式清晰，长边 ≤ 1280px）…
+                  {t('snap.compressing')}
                 </div>
               ) : imageDataUrl ? (
                 <div className="space-y-2.5">
                   <div className="group relative overflow-hidden rounded-xl border border-[var(--divider)] bg-[var(--surface-container)]">
                     <img
                       src={imageDataUrl}
-                      alt="已上传的题目图片"
+                      alt={t('snap.uploadedAlt')}
                       className="max-h-72 w-full cursor-zoom-in object-contain"
                       onClick={() => onOpenLightbox(imageDataUrl)}
                     />
@@ -729,14 +753,18 @@ export function SnapSolvePage({
                       className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-xs text-white backdrop-blur-xs hover:bg-black/80"
                     >
                       <ZoomIn className="h-3.5 w-3.5" />
-                      放大
+                      {t('common.zoomIn')}
                     </button>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
                     <span>
-                      {imageMeta?.width}×{imageMeta?.height}px · 约 {imageMeta?.sizeKB} KB
+                      {t('snap.imageMeta', {
+                        w: imageMeta?.width ?? 0,
+                        h: imageMeta?.height ?? 0,
+                        size: imageMeta?.sizeKB ?? 0,
+                      })}
                       {originalSizeKB > (imageMeta?.sizeKB ?? 0)
-                        ? `（原图 ${originalSizeKB} KB）`
+                        ? t('snap.imageOriginal', { orig: originalSizeKB })
                         : ''}
                     </span>
                     <button
@@ -745,15 +773,15 @@ export function SnapSolvePage({
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[var(--sem-danger-fg)] hover:bg-[var(--sem-danger-bg)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      移除
+                      {t('common.remove')}
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="py-5">
-                  <p className="text-sm font-medium text-[var(--text-primary)]">拖放图片到此处，或直接粘贴截图</p>
+                  <p className="text-sm font-medium text-[var(--text-primary)]">{t('snap.dropHint')}</p>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    自动将长边控制在 1280px 以内（JPEG 质量 0.8），兼顾公式清晰与识图提速
+                    {t('snap.compressHint')}
                   </p>
                 </div>
               )}
@@ -784,21 +812,21 @@ export function SnapSolvePage({
                 htmlFor="question-supplement"
                 className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                补充文字条件 / 直接粘贴题干（选填）
+                {t('snap.supplementLabel')}
               </label>
               <textarea
                 id="question-supplement"
                 rows={3}
                 value={questionText}
                 onChange={(e) => setQuestionText(e.target.value)}
-                placeholder="例如：我算到第三步卡住了，帮我看看哪里漏了条件…"
+                placeholder={t('snap.supplementPlaceholder')}
                 className="mt-1.5 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
               />
             </div>
 
             {/* 双模式切换 */}
             <div className="mt-4">
-              <span className="block text-xs font-medium text-[var(--text-secondary)]">2. 选择答疑模式</span>
+              <span className="block text-xs font-medium text-[var(--text-secondary)]">{t('snap.step2')}</span>
               <div className="mt-1.5 grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -811,10 +839,10 @@ export function SnapSolvePage({
                 >
                   <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
                     <Lightbulb className="h-4 w-4" />
-                    启发引导
+                    {t('snap.modeSocratic')}
                   </span>
                   <span className="mt-1 text-[11px] leading-snug opacity-85">
-                    先提示思路，不剧透答案
+                    {t('snap.modeSocraticDesc')}
                   </span>
                 </button>
                 <button
@@ -828,10 +856,10 @@ export function SnapSolvePage({
                 >
                   <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
                     <Zap className="h-4 w-4" />
-                    速通解析
+                    {t('snap.modeFast')}
                   </span>
                   <span className="mt-1 text-[11px] leading-snug opacity-85">
-                    直接给完整步骤与答案
+                    {t('snap.modeFastDesc')}
                   </span>
                 </button>
               </div>
@@ -898,11 +926,11 @@ export function SnapSolvePage({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--divider-subtle)] pb-3">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  AI 解析区 · {mode === 'socratic' ? '启发引导' : '速通解析'}
+                  {t('snap.aiAreaTitle')} · {mode === 'socratic' ? t('snap.modeSocratic') : t('snap.modeFast')}
                 </h2>
                 {isDemoSession && (
                   <span className="rounded-full bg-[var(--accent-container)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-primary)]">
-                    离线演示题
+                    {t('snap.demoBadge')}
                   </span>
                 )}
               </div>
@@ -914,7 +942,7 @@ export function SnapSolvePage({
                     className="inline-flex items-center gap-1 rounded-lg border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-2.5 py-1 text-xs font-medium text-[var(--sem-danger-fg)] hover:bg-[var(--sem-danger-bg)]"
                   >
                     <Square className="h-3 w-3 fill-current" />
-                    停止生成
+                    {t('snap.stopGen')}
                   </button>
                 )}
                 {!isSolving && analysisMarkdown && mode === 'socratic' && (
@@ -924,7 +952,7 @@ export function SnapSolvePage({
                     className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-container)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--surface-hover-strong)]"
                   >
                     <Zap className="h-3.5 w-3.5" />
-                    还是卡住了，展开完整解析
+                    {t('snap.expandFast')}
                   </button>
                 )}
               </div>
@@ -944,7 +972,7 @@ export function SnapSolvePage({
               <div className="mt-3 min-w-0 max-w-full space-y-4">
                 {questionText.trim() && (
                   <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--divider-subtle)] bg-[var(--surface-hover)] px-3 py-2.5">
-                    <div className="text-[11px] font-medium text-[var(--text-secondary)]">题目内容</div>
+                    <div className="text-[11px] font-medium text-[var(--text-secondary)]">{t('snap.questionContent')}</div>
                     <SafeMathMarkdown content={questionText} className="mt-1 text-sm" />
                   </div>
                 )}
@@ -958,10 +986,10 @@ export function SnapSolvePage({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                       <MessageSquarePlus className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
-                      继续追问（保存错题时会自动一并归档）
+                      {t('snap.followUpTitle')}
                     </span>
                     <span className="text-[11px] text-[var(--text-secondary)]">
-                      已追问 {followUpMessages.filter((m) => m.role === 'user').length} 轮
+                      {t('snap.followUpCount', { n: followUpMessages.filter((m) => m.role === 'user').length })}
                     </span>
                   </div>
 
@@ -999,8 +1027,8 @@ export function SnapSolvePage({
                       }}
                       placeholder={
                         isDemoSession
-                          ? '输入追问或点右侧试试“那用洛必达法则可以做吗？”'
-                          : '哪一步没看懂？继续问我…'
+                          ? t('snap.followUpDemoPlaceholder')
+                          : t('snap.followUpPlaceholder')
                       }
                       className="min-w-0 flex-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
@@ -1015,7 +1043,7 @@ export function SnapSolvePage({
                       ) : (
                         <Send className="h-4 w-4" />
                       )}
-                      发送
+                      {t('snap.send')}
                     </button>
                   </div>
 
@@ -1025,7 +1053,7 @@ export function SnapSolvePage({
                       onClick={() => void handleSendFollowUp(DEMO_PROBLEM.demoFollowUpUser)}
                       className="mt-2 text-xs text-[var(--accent-primary)] underline underline-offset-2 hover:text-[var(--accent-hover)]"
                     >
-                      一键体验追问：“{DEMO_PROBLEM.demoFollowUpUser}”
+                      {t('snap.demoFollowUpTry', { q: DEMO_PROBLEM.demoFollowUpUser })}
                     </button>
                   )}
                 </div>
@@ -1035,9 +1063,9 @@ export function SnapSolvePage({
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-container)] text-[var(--accent-primary)]">
                   <Lightbulb className="h-6 w-6" />
                 </div>
-                <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">解析与数学公式会在这里整齐显示</p>
+                <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">{t('snap.emptyTitle')}</p>
                 <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
-                  上传题目开始分析后，系统会自动安全渲染 LaTeX 数学公式（已过滤不安全原始 HTML），并为你整理好可一键保存的错题档案卡。
+                  {t('snap.emptyDesc')}
                 </p>
               </div>
             )}
@@ -1047,23 +1075,23 @@ export function SnapSolvePage({
           {showCardDraft && (
             <div className="rounded-2xl border border-[var(--accent-primary)]/25 bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-[var(--accent-on-container)]">错题档案卡片（确认后一键存入本地）</h3>
-                <span className="text-[11px] text-[var(--text-secondary)]">保存至 IndexedDB</span>
+                <h3 className="text-sm font-semibold text-[var(--accent-on-container)]">{t('snap.draftTitle')}</h3>
+                <span className="text-[11px] text-[var(--text-secondary)]">{t('snap.saveToIndexedDb')}</span>
               </div>
 
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)]">科目</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">{t('snap.subjectLabel')}</label>
                   <input
                     type="text"
                     value={cardSubject}
                     onChange={(e) => setCardSubject(e.target.value)}
-                    placeholder="如 高等数学 / 大学物理"
+                    placeholder={t('snap.subjectPlaceholder')}
                     className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)]">错因分类（五选一）</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">{t('snap.reasonLabel')}</label>
                   <select
                     value={cardReason}
                     onChange={(e) => setCardReason(e.target.value as ErrorReason)}
@@ -1071,7 +1099,7 @@ export function SnapSolvePage({
                   >
                     {ERROR_REASONS.map((reason) => (
                       <option key={reason} value={reason}>
-                        {reason}
+                        {t(ERROR_REASON_KEY_MAP[reason])}
                       </option>
                     ))}
                   </select>
@@ -1080,7 +1108,7 @@ export function SnapSolvePage({
 
               {/* 知识点标签 */}
               <div className="mt-3">
-                <label className="block text-xs font-medium text-[var(--text-secondary)]">知识点标签</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">{t('snap.tagsLabel')}</label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {cardTags.map((tag) => (
                     <span
@@ -1091,7 +1119,7 @@ export function SnapSolvePage({
                       <button
                         type="button"
                         onClick={() => setCardTags((prev) => prev.filter((t) => t !== tag))}
-                        aria-label={`移除标签 ${tag}`}
+                        aria-label={t('snap.removeTagAria', { tag })}
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1108,14 +1136,14 @@ export function SnapSolvePage({
                           handleAddTag();
                         }
                       }}
-                      placeholder="加标签"
+                      placeholder={t('snap.addTagPlaceholder')}
                       className="w-24 rounded-full border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1 text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={handleAddTag}
                       className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-container)] text-[var(--accent-primary)] hover:bg-[var(--surface-hover-strong)]"
-                      aria-label="添加标签"
+                      aria-label={t('snap.addTagAria')}
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -1125,7 +1153,7 @@ export function SnapSolvePage({
 
               {/* 核心避坑点 */}
               <div className="mt-3">
-                <label className="block text-xs font-medium text-[var(--text-secondary)]">核心避坑点</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">{t('snap.pitfallLabel')}</label>
                 <textarea
                   rows={2}
                   value={cardPitfall}
@@ -1147,7 +1175,7 @@ export function SnapSolvePage({
                 className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-on-primary)] transition hover:bg-[var(--accent-hover)]"
               >
                 <Save className="h-4 w-4" />
-                一键保存到错题库
+                {t('snap.saveMistake')}
               </button>
             </div>
           )}
