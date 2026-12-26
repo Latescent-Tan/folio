@@ -51,6 +51,19 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
   <sub><b>文档批注画布</b> · 深色工作台不反色白纸 PDF，规整三角形识别 + 32 色预设与自定义 HSV 调色盘</sub>
 </p>
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/api-config.png" alt="浅色模式：BYOK 多槽位 API 接入配置页（脱敏演示）" width="400" /><br />
+      <sub><b>API 接入（浅色）</b> · 四槽位与七大服务商预设（演示占位）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/cloud-sync.png" alt="深色模式：BYOS 云端同步配置页（脱敏演示）" width="400" /><br />
+      <sub><b>云端接入（深色）</b> · Google Drive 与通用 WebDAV（演示占位）</sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## 核心功能
@@ -94,6 +107,99 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 - **全站切页保活**：切换导航不丢草稿、生成进度与滚动位置。
 - **多形态自适应**：手机固定 6 格底栏、平板竖屏居中阅读流、平板横屏 / 桌面宽屏双栏工作区与丝滑可收起侧边栏；Android 原生 `WindowInsetsCompat` 实时适配手势导航与经典三按键导航。
 - **老设备兼容**：构建目标兼容 `Chrome 70+` / `Android System WebView 70+`，内置 `pdfjs-dist` legacy 引擎、前置 polyfill 与 ES5 报错兜底面板。
+
+---
+
+## 🔌 接入指南：热插拔 AI 模型与云端同步
+
+Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网盘（BYOS）**设计，不绑定任何中心化后端。
+
+### A. AI 模型接入指南（BYOK 多槽位）
+
+进入路径：**更多 → API 接入**（`More → API 接入`）。界面内置 4 个独立模型槽位与 7 个常用服务商预设，全部兼容 OpenAI 标准格式：
+
+| 槽位 | 对应功能模块 | 接口路径与能力要求 | 参考模型示例 |
+| :--- | :--- | :--- | :--- |
+| **拍题识图模型** (`vision`) | 拍题答疑、PDF 框选解题（支持 SSE 流式输出） | `POST {baseUrl}/chat/completions`<br />**必须支持 Vision 看图多模态输入**（`image_url`） | `google/gemini-2.5-flash`、`openai/gpt-4o-mini`、`Qwen/Qwen2.5-VL-72B-Instruct` |
+| **深度复盘模型** (`review`) | 错题深度剖析与变式练习、语音结构化整理与速览图、福至心灵洞察 | `POST {baseUrl}/chat/completions`<br />纯文本推理/总结能力（文本功能按 `review → vision → fallback` 自动选可用槽位） | `deepseek-reasoner`、`deepseek-chat`、`kimi-k2-0905-preview` |
+| **语音转写模型** (`transcribe`) | 语音笔记（本地录音导入 & 实时录音转写） | `POST {baseUrl}/audio/transcriptions`<br />需兼容 `multipart/form-data` 音频转写（建议 ≤ 25 MB，`.mp3/.m4a/.wav/.ogg/.webm/.flac/.mp4/.aac`） | `FunAudioLLM/SenseVoiceSmall`、`gpt-4o-mini-transcribe` |
+| **备用兜底模型** (`fallback`) | 主力槽位欠费/限流弹窗中的「一键切换备用模型」及文本兜底 | `POST {baseUrl}/chat/completions`<br />高可用通用对话模型 | `kimi-k2-0905-preview`、`deepseek-chat`、`openai/gpt-4o-mini` |
+
+> **常见兼容服务商**：界面内置 **DeepSeek**、**Kimi 国内/国际（Moonshot）**、**硅基流动国内/国际**、**OpenRouter** 与 **自定义（OpenAI 兼容）** 预设。选择「自定义」还可直接接入 **OpenAI**、**Gemini OpenAI 兼容端点**、**通义千问（DashScope）**、**智谱 BigModel**、或局域网 **Ollama / vLLM** 等任意兼容服务。
+>
+> **模型名小贴士**：直连官方接口（如 DeepSeek、智谱 BigModel）通常直接填官方模型代码（不加厂商前缀）；中转聚合平台（如 OpenRouter、硅基流动）才需要带斜杠前缀（如 `Qwen/Qwen2.5-VL-72B-Instruct`）。
+
+<details>
+<summary><b>展开查看：4 步完成 API 接入与连通性实测</b></summary>
+
+1. 打开 **更多 → API 接入**，点击顶部对应的槽位卡片（拍题识图 / 深度复盘 / 语音转写 / 备用兜底）。
+2. 点选常用**服务商预设**（自动填充 Base URL、充值页与默认计费方式），或选「自定义」手动输入：
+   - **Base URL**：例如 `https://api.openai.com/v1`（语音转写自动兼容末尾有无斜杠与 `/v1`）。
+   - **API Key**：粘贴你自己的 Key（输入框默认掩码隐藏）。
+   - **自定义模型名称（Model ID）**：可手输或点击下方常用示例一键填入。
+   - **官方充值页面 URL**（选填）：供欠费拦截弹窗一键跳转充值。
+3. 点击 **保存配置 → 测试连接**。文本/视觉槽位会发探针请求并直接透传服务商真实 `error.message / error.code` 便于排查；语音槽位可点击 **「发送 1 秒静音测试音实测接口」**（返回 `HTTP 200` 且为空文本即代表连通正常）。
+4. 在下方余额面板选择**主动精查余额**（DeepSeek `GET /user/balance`、Kimi `GET /v1/users/me/balance`）或**本地估算记账**（达周期预算 80% 提醒）。
+
+</details>
+
+<p align="center">
+  <img src="./docs/screenshots/api-config.png" alt="Folio API 接入配置界面（脱敏演示占位）" width="740" /><br />
+  <sub>API 接入配置界面（图中为脱敏演示占位值，密钥默认掩码仅存本机）</sub>
+</p>
+
+- **隐私与安全承诺**：仓库零硬编码密钥；所有 Key 仅保存在本机 IndexedDB（`slotConfigs`），导出 `.zip` 备份与云同步默认严格剔除密钥。Android 端请求经自定义 `NativeHttp`（OkHttp 4）直连目标接口，彻底绕过浏览器 CORS 跨域限制。
+- **三层余额防欠费保护**：主动 API 查余额 + 本地周期预算 80% 预警 + HTTP `402 / 429` 及欠费类 `400` **零重试拦截**，并支持在弹窗一键切换备用槽位。
+
+---
+
+### B. 云端同步接入指南（BYOS 可插拔网盘）
+
+进入路径：**更多 → 云端接入**。基于统一的 `SyncProvider` 插件接口，同步包固定为标准 `folio-sync-v2.zip`（与离线备份格式完全互通），目前内置两种正式适配器：
+
+<details>
+<summary><b>方案 1：通用 WebDAV（推荐国内用户 · 坚果云 / 群晖·绿联 NAS / Nextcloud）</b></summary>
+
+以**坚果云**为例，在「通用 WebDAV」卡片填写以下 4 项参数：
+
+| 表单字段 | 坚果云示例 | 说明 |
+| :--- | :--- | :--- |
+| **服务器地址** | `https://dav.jianguoyun.com/dav/` | 以 `https://` 或 `http://` 开头 |
+| **同步文件夹路径** | `/Folio` | 远端目录（测试/上传时自动通过 `MKCOL` 创建） |
+| **用户名** | 你的坚果云登录邮箱 | 或 NAS / Nextcloud 账号 |
+| **应用密码** | 第三方应用专用密码 | **必须**在「账户信息 → 安全选项 → 第三方应用管理」生成独立应用密码，**不要填登录密码** |
+
+- 协议方法：底层统一走 `PROPFIND`（Depth 0）/ `MKCOL` / `PUT` / `GET`（HTTP Basic Auth），不硬编码任何私有网盘接口。
+- 填写完成后点击 **保存本地配置 → 测试连接**。
+- **跨域（CORS）提示**：在**桌面浏览器**直连 WebDAV 时可能被浏览器安全策略拦截，这是正常现象；安装 **Android APK** 后由 `NativeHttp` 原生通道直连即可畅通无阻（网页端可暂用同页的离线 `.zip` 备份中转）。
+
+</details>
+
+<details>
+<summary><b>方案 2：Google Drive（官方 API · OAuth 2.0 PKCE）</b></summary>
+
+本项目不内置任何私有密钥，需在 [Google Cloud Console](https://console.cloud.google.com/) 自行创建 OAuth 客户端：
+
+1. 新建项目并启用 **Google Drive API**，配置 OAuth 同意屏幕。
+2. **权限范围最小化**：Folio 仅申请 `https://www.googleapis.com/auth/drive.file` 权限，**只能读写本应用自己创建的专属目录与同步包，无法访问你网盘里的任何其他私人文件**。
+3. 填写表单项：
+   - **Google OAuth Client ID**（必填）
+   - **Client Secret**（可选，仅存本机）：部分 Web/桌面端 OAuth 客户端换取 Token 时会要求附带 secret，按需填写；**Android 端使用纯 PKCE 无需填写**。
+   - **专属同步目录名**：默认 `Folio_Sync`。
+4. **分端注意**：
+   - **Web 端**：须在安全上下文（`https://`、`http://localhost` 或 `http://127.0.0.1`）访问以启用 Web Crypto PKCE。
+   - **Android APK**：在 Google Cloud 创建 **Android 类型**的 OAuth Client ID，包名填 `com.latescent.folio`，填入你打包签名的 SHA-1 指纹，勾选 *Enable custom URI scheme*；授权将拉起系统 Chrome Custom Tabs，完成后通过 `com.latescent.folio://oauth/callback` 自动回跳应用。
+5. **7 天过期提示**：若 Google Cloud 项目停留在 **「测试模式（Testing）」**，授权每 7 天会过期一次；个人自用可切换至 **「生产模式（Production）」** 免去频繁重登。
+
+</details>
+
+<p align="center">
+  <img src="./docs/screenshots/cloud-sync.png" alt="Folio 云端同步配置界面（脱敏演示占位）" width="740" /><br />
+  <sub>云端同步配置界面（Google Drive 与通用 WebDAV 双适配器，图中为脱敏演示占位值）</sub>
+</p>
+
+- **同步内容与体积保护**：默认同步错题、笔记、矢量批注、纸张笔记本、语音文字、速览图与洞察记录，**严格排除 API Key、网盘密码与授权令牌**。大体积原文档二进制（PDF/PPT/Word 等）的 **「同步原文档文件」开关默认关闭**（开启且超 50 MB 时给出温和提醒）；另一台设备打开未同步原文件的文档时，不会白屏，而是提供**「重新选择本地原文件关联」**按钮让原批注立刻归位。
+- **冲突保护与无网盘备选**：提供「智能合并上传 / 覆盖云端 / 智能合并拉取 / 覆盖本地」4 种操作（均带二次确认），基于 `updatedAt` 时间戳与 `deletedAt` 软删除标记防复活；**覆盖本地时绝不清空本机 API Key 与网盘配置**。无云盘用户可直接使用同页内置的 **离线 `.zip` 全量备份与恢复**。架构上另预留了 **OneDrive** 与 **S3 兼容存储（OSS / COS / R2）** 可插拔扩展位。
 
 ---
 

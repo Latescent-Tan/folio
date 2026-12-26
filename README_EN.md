@@ -51,6 +51,19 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
   <sub><b>PDF Ink Studio</b> · Un-inverted Paper in Dark Mode, Snapped Triangle & 32-Color / HSV Palette</sub>
 </p>
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/api-config.png" alt="Light mode: BYOK multi-slot API settings (sanitized demo)" width="400" /><br />
+      <sub><b>API Settings (Light)</b> · 4 Slots & 7 Presets (Demo Placeholders)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/cloud-sync.png" alt="Dark mode: BYOS cloud sync settings (sanitized demo)" width="400" /><br />
+      <sub><b>Cloud Sync (Dark)</b> · Google Drive & WebDAV (Demo Placeholders)</sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Key Features
@@ -94,6 +107,99 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 - **Route Keep-Alive**: Switching tabs preserves drafts, active streaming answers, canvas state, and scroll positions.
 - **Adaptive Layouts**: Pinned 6-slot bottom bar on phones, centered reading flow on tablet portrait, dual-column workspace with a collapsible sidebar on tablet landscape / desktop, and native `WindowInsetsCompat` adaptation for gesture vs. 3-button navigation.
 - **Legacy WebView Compatibility**: Targets `Chrome 70+` / `Android System WebView 70+` with the legacy `pdfjs-dist` build, startup polyfills, and an ES5 fallback error panel.
+
+---
+
+## 🔌 Setup Guide: Hot-Pluggable AI Models & Cloud Sync
+
+Folio runs on a **BYOK (Bring Your Own Key)** and **BYOS (Bring Your Own Storage)** model with no centralized backend.
+
+### A. AI Model Setup (BYOK Multi-Slot)
+
+Navigate to **More → API Settings** (`更多 → API 接入`). Four independent OpenAI-compatible slots and seven built-in presets are provided:
+
+| Slot | Features Served | Endpoint & Required Capability | Example Models |
+| :--- | :--- | :--- | :--- |
+| **Vision Solver** (`vision`) | Problem Solver & PDF AI crop (with SSE streaming) | `POST {baseUrl}/chat/completions`<br />**Must support multimodal Vision input** (`image_url`) | `google/gemini-2.5-flash`, `openai/gpt-4o-mini`, `Qwen/Qwen2.5-VL-72B-Instruct` |
+| **Deep Review** (`review`) | Mistake analysis & variant drills, Voice structuring & Overview Cards, Insights (`福至心灵`) | `POST {baseUrl}/chat/completions`<br />Text reasoning & summarization (text tasks auto-pick `review → vision → fallback`) | `deepseek-reasoner`, `deepseek-chat`, `kimi-k2-0905-preview` |
+| **Audio Transcription** (`transcribe`) | Voice Notes (local audio import & live recording) | `POST {baseUrl}/audio/transcriptions`<br />`multipart/form-data` audio endpoint (≤ 25 MB recommended; `.mp3/.m4a/.wav/.ogg/.webm/.flac/.mp4/.aac`) | `FunAudioLLM/SenseVoiceSmall`, `gpt-4o-mini-transcribe` |
+| **Fallback** (`fallback`) | One-click failover when a primary slot hits billing/rate limits, plus text fallback | `POST {baseUrl}/chat/completions`<br />Reliable general chat model | `kimi-k2-0905-preview`, `deepseek-chat`, `openai/gpt-4o-mini` |
+
+> **Compatible Providers**: Built-in presets cover **DeepSeek**, **Kimi China / Global (Moonshot)**, **SiliconFlow China / Global**, **OpenRouter**, and **Custom (OpenAI-compatible)**. With **Custom**, you can connect **OpenAI**, **Gemini's OpenAI-compatible endpoint**, **Qwen (DashScope)**, **Zhipu BigModel**, or local **Ollama / vLLM** servers.
+>
+> **Model ID Tip**: Direct official APIs (e.g., DeepSeek, Zhipu BigModel) usually take bare model IDs without a vendor prefix; aggregator platforms (e.g., OpenRouter, SiliconFlow) use prefixed IDs such as `Qwen/Qwen2.5-VL-72B-Instruct`.
+
+<details>
+<summary><b>Step-by-Step: Configure & Test an API Slot in 4 Steps</b></summary>
+
+1. Open **More → API Settings** and select one of the four slot cards.
+2. Pick a **provider preset** (auto-fills Base URL, billing URL, and balance mode), or choose **Custom** and fill in:
+   - **Base URL**: e.g., `https://api.openai.com/v1` (audio transcription handles trailing `/` and optional `/v1` automatically).
+   - **API Key**: paste your own key (masked by default).
+   - **Model ID**: type any model name or click one of the quick examples below the field.
+   - **Billing URL** *(optional)*: used as the quick top-up link inside quota warning dialogs.
+3. Click **Save → Test Connection**. Chat/vision slots probe the endpoint and surface real upstream `error.message / error.code` details on failure; the transcription slot offers a **1-second silent WAV live probe** (`HTTP 200` with empty text counts as connected).
+4. Configure **active balance checking** (DeepSeek `GET /user/balance`, Kimi `GET /v1/users/me/balance`) or **local cycle estimation** (warns at 80% budget) in the panel below.
+
+</details>
+
+<p align="center">
+  <img src="./docs/screenshots/api-config.png" alt="Folio API settings UI with sanitized demo placeholders" width="740" /><br />
+  <sub>API Settings UI (sanitized demo placeholders; keys stay masked and local-only)</sub>
+</p>
+
+- **Privacy & Security**: Zero hardcoded keys in the repository. All API keys live strictly in local IndexedDB (`slotConfigs`) and are stripped from `.zip` backups and cloud sync bundles. On Android, requests flow through the custom `NativeHttp` (OkHttp 4) plugin, bypassing browser CORS restrictions.
+- **Three-Tier Billing Guard**: Active API balance checks + local 80% budget alerts + zero-retry interception on HTTP `402 / 429` and billing-related `400` responses, with one-click failover to the Fallback slot.
+
+---
+
+### B. Cloud Sync Setup (BYOS Pluggable Storage)
+
+Navigate to **More → Cloud Sync** (`更多 → 云端接入`). Powered by a pluggable `SyncProvider` interface, sync uses the standard `folio-sync-v2.zip` bundle format (100% compatible with offline backups) with two built-in adapters:
+
+<details>
+<summary><b>Option 1: Generic WebDAV (Jianguoyun, Synology / UGREEN NAS, Nextcloud)</b></summary>
+
+Example parameters for **Jianguoyun** (`坚果云`) or any standard WebDAV server:
+
+| Field | Jianguoyun Example | Notes |
+| :--- | :--- | :--- |
+| **Server URL** | `https://dav.jianguoyun.com/dav/` | Must start with `https://` or `http://` |
+| **Remote Folder Path** | `/Folio` | Auto-created via `MKCOL` if missing |
+| **Username** | Your account email / NAS user | Standard WebDAV Basic Auth username |
+| **App Password** | Dedicated third-party app password | Generate an independent **app password** in security settings — **do not** use your main login password |
+
+- Uses standard `PROPFIND` (Depth 0), `MKCOL`, `PUT`, and `GET` calls without hardcoding private vendor APIs.
+- Click **Save Local Config → Test Connection** after filling the fields.
+- **CORS Note**: Desktop browsers may block direct WebDAV requests due to CORS policies. Installing the **Android APK** routes traffic through `NativeHttp` to connect directly; in web preview mode, you can use the offline `.zip` backup right on the same page.
+
+</details>
+
+<details>
+<summary><b>Option 2: Google Drive (Official API · OAuth 2.0 PKCE)</b></summary>
+
+No private client secrets are shipped in Folio. Create your own OAuth client in [Google Cloud Console](https://console.cloud.google.com/):
+
+1. Create a project, enable the **Google Drive API**, and configure the OAuth consent screen.
+2. **Minimal Scope**: Folio only requests `https://www.googleapis.com/auth/drive.file`, meaning it can **only read and write the folder/sync file created by Folio itself** — never any other private files on your Drive.
+3. Fill in the form fields:
+   - **Google OAuth Client ID** *(required)*
+   - **Client Secret** *(optional, local-only)*: only needed if a Web/Desktop OAuth client requires it during token exchange; **not needed on Android pure PKCE**.
+   - **Sync Folder Name**: defaults to `Folio_Sync`.
+4. **Platform Notes**:
+   - **Web**: requires a secure context (`https://`, `http://localhost`, or `http://127.0.0.1`) for Web Crypto PKCE.
+   - **Android APK**: create an **Android-type** OAuth Client ID with package name `com.latescent.folio`, your signing SHA-1 fingerprint, and *Enable custom URI scheme* enabled. Sign-in opens in Chrome Custom Tabs and returns via `com.latescent.folio://oauth/callback`.
+5. **7-Day Expiry Tip**: While a Google Cloud project stays in **Testing** mode, authorizations expire every 7 days; switching a personal project to **Production** avoids weekly re-login.
+
+</details>
+
+<p align="center">
+  <img src="./docs/screenshots/cloud-sync.png" alt="Folio cloud sync UI with sanitized demo placeholders" width="740" /><br />
+  <sub>Cloud Sync UI (Google Drive & Generic WebDAV adapters with sanitized demo placeholders)</sub>
+</p>
+
+- **Payload & Large-File Control**: Sync covers mistakes, notes, vector annotations, notebooks, voice transcripts, overview cards, and insights — **strictly excluding API keys, passwords, and tokens**. The **Sync original document files** toggle is **OFF by default** (warns above 50 MB). Opening a synced document whose original PDF/Office binary is absent shows a friendly placeholder with a one-click **re-link local original file** button.
+- **Conflict Safety & Offline Alternative**: Provides four double-confirmed actions (Smart Merge Upload / Overwrite Remote / Smart Merge Pull / Overwrite Local) using `updatedAt` timestamps and `deletedAt` tombstones to prevent deleted entries from resurrecting. **Overwrite Local never wipes local API keys or cloud credentials.** Users without cloud storage can rely on the built-in **offline `.zip` full backup & restore** on the same screen. Extension slots are reserved for **OneDrive** and **S3-compatible storage (OSS / COS / R2)**.
 
 ---
 
