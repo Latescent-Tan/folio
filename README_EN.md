@@ -10,6 +10,43 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 
 ---
 
+## Preview
+
+### Animated Demo (3D Launch Splash → Tablet Landscape Collapsible Sidebar)
+
+<p align="center">
+  <img src="./docs/screenshots/demo.gif" alt="Folio animated demo: 3D launch splash and collapsible sidebar" width="760" />
+</p>
+
+### Mobile Portrait (Dark / Light Themes & Pinned 6-Slot Navigation)
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/mobile-dark.png" alt="Mobile dark mode: Problem Solver and KaTeX math rendering" width="280" /><br />
+      <sub><b>Dark Mode</b> · Problem Solver & KaTeX Rendering</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/mobile-light.png" alt="Mobile light mode: Document Studio Center and unified Hero" width="280" /><br />
+      <sub><b>Light Mode</b> · Document Studio & Unified Hero</sub>
+    </td>
+  </tr>
+</table>
+
+### Tablet Landscape Workspace & Vector Ink Palette
+
+<p align="center">
+  <img src="./docs/screenshots/tablet-landscape.png" alt="Tablet landscape dual-column workspace with expanded sidebar" width="760" /><br />
+  <sub><b>Tablet Landscape</b> · Navigation Rail + Dual-Column Problem & KaTeX Solution View</sub>
+</p>
+
+<p align="center">
+  <img src="./docs/screenshots/annotation-palette.png" alt="Dark workbench with un-inverted PDF page, snapped triangle, and 32-color palette" width="760" /><br />
+  <sub><b>PDF Ink Studio</b> · Un-inverted Paper in Dark Mode, Snapped Triangle & 32-Color / HSV Palette</sub>
+</p>
+
+---
+
 ## Key Features
 
 ### 1. Problem Solver (BYOK Multi-Slot API)

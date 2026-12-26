@@ -10,6 +10,43 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 
 ---
 
+## 界面预览
+
+### 动态演示（冷启动立体开屏 → 平板横屏侧边栏丝滑收放）
+
+<p align="center">
+  <img src="./docs/screenshots/demo.gif" alt="Folio 动态演示：立体开屏动画与平板横屏侧边栏收放" width="760" />
+</p>
+
+### 手机竖屏（深浅双色主题 & 固定 6 格底栏）
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/mobile-dark.png" alt="手机竖屏深色模式：拍题答疑与 KaTeX 公式解析" width="280" /><br />
+      <sub><b>深色模式</b> · 拍题答疑与 KaTeX 公式排版</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/mobile-light.png" alt="手机竖屏浅色模式：文档批注中心与统一 Hero 标语" width="280" /><br />
+      <sub><b>浅色模式</b> · 文档批注中心与统一 Hero 标语</sub>
+    </td>
+  </tr>
+</table>
+
+### 平板横屏双栏工作区与原笔迹批注色板
+
+<p align="center">
+  <img src="./docs/screenshots/tablet-landscape.png" alt="平板横屏双栏工作区与展开侧边栏" width="760" /><br />
+  <sub><b>平板横屏双栏布局</b> · 左侧导航栏 + 右侧题目与 KaTeX 解析双栏协同</sub>
+</p>
+
+<p align="center">
+  <img src="./docs/screenshots/annotation-palette.png" alt="深色工作台下的白纸 PDF 批注、规整图形与 32 色调色盘" width="760" /><br />
+  <sub><b>文档批注画布</b> · 深色工作台不反色白纸 PDF，规整三角形识别 + 32 色预设与自定义 HSV 调色盘</sub>
+</p>
+
+---
+
 ## 核心功能
 
 ### 1. 拍题答疑（BYOK 多槽位）
