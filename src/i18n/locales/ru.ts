@@ -1,4 +1,5 @@
 import type { TranslationKey } from './zhCN';
+import { pagesRu } from './pages/ru';
 
 export const ru: Record<TranslationKey, string> = {
   'app.name': 'Folio',
@@ -247,4 +248,5 @@ export const ru: Record<TranslationKey, string> = {
   'stylus.switchedToEraser': 'Включён точный ластик',
   'stylus.switchedToPen': 'Возврат: {brush}',
   'stylus.autoPalmOn': 'Стилус обнаружен · Защита от ладони',
+  ...pagesRu,
 };

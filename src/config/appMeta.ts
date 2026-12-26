@@ -17,6 +17,12 @@ export const APP_AUTHOR_META = {
   githubRepo: 'folio',
 } as const;
 
+export function getAuthorName(locale: AppLocale): string {
+  return locale === 'zh-CN' || locale === 'zh-TW'
+    ? APP_AUTHOR_META.authorName
+    : 'Latescent.Tan';
+}
+
 export function getAuthorAffiliation(locale: AppLocale): string {
   switch (locale) {
     case 'zh-CN':

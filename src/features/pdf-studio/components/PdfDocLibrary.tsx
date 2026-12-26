@@ -28,7 +28,28 @@ import {
 } from '../services/notebookGenerator';
 import { PageHero } from '../../../components/PageHero';
 import { useViewportLayout } from '../../../hooks/useViewportLayout';
-import { useI18n } from '../../../i18n';
+import { formatLocaleDate, useI18n, type TranslationKey } from '../../../i18n';
+
+const FORMAT_KEY_MAP: Record<'all' | DocumentFormatCategory, TranslationKey> = {
+  all: 'pdf.format.all',
+  pdf: 'pdf.format.pdf',
+  word: 'pdf.format.word',
+  excel: 'pdf.format.excel',
+  ppt: 'pdf.format.ppt',
+  ebook: 'pdf.format.ebook',
+  comic: 'pdf.format.comic',
+  markdown: 'pdf.format.markdown',
+  text: 'pdf.format.text',
+  image: 'pdf.format.image',
+  legacy_office: 'pdf.format.legacy_office',
+};
+
+const TEMPLATE_KEY_MAP: Record<PaperTemplateType, { label: TranslationKey; desc: TranslationKey }> = {
+  lined: { label: 'pdf.tpl.lined', desc: 'pdf.tpl.linedDesc' },
+  grid: { label: 'pdf.tpl.grid', desc: 'pdf.tpl.gridDesc' },
+  dot: { label: 'pdf.tpl.dot', desc: 'pdf.tpl.dotDesc' },
+  cornell: { label: 'pdf.tpl.cornell', desc: 'pdf.tpl.cornellDesc' },
+};
 
 export type SampleKind = 'pdf' | 'markdown' | 'csv' | 'image';
 
@@ -54,7 +75,7 @@ export function PdfDocLibrary({
   onCreateNotebook,
   onOpenDocument,
 }: PdfDocLibraryProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { layoutMode, isLandscapeWide, isTabletPortrait } = useViewportLayout();
   const [busyMsg, setBusyMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -124,12 +145,12 @@ export function PdfDocLibrary({
 
   const handleFileChange = async (file: File) => {
     setErrorMsg('');
-    setBusyMsg(`正在本地安全解析「${file.name}」…`);
+    setBusyMsg(t('pdf.parsingFile', { name: file.name }));
     try {
       await onImportFile(file);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : '导入文档失败，请确认文件未损坏或未加密。',
+        err instanceof Error ? err.message : t('pdf.importFail'),
       );
     } finally {
       setBusyMsg('');
@@ -138,11 +159,11 @@ export function PdfDocLibrary({
 
   const handleGenerate = async (kind: SampleKind, label: string) => {
     setErrorMsg('');
-    setBusyMsg(`正在生成${label}…`);
+    setBusyMsg(t('pdf.generatingSample', { label }));
     try {
       await onGenerateSample(kind);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : `生成${label}失败。`);
+      setErrorMsg(err instanceof Error ? err.message : t('pdf.generateFail', { label }));
     } finally {
       setBusyMsg('');
     }
@@ -155,7 +176,7 @@ export function PdfDocLibrary({
 
   const openEditMeta = (doc: PdfDocumentRecord) => {
     setEditingDoc(doc);
-    setEditSubject(doc.subject || '未分类');
+    setEditSubject(doc.subject || t('common.uncategorized'));
     setEditTagsText((doc.tags ?? []).join(', '));
   };
 
@@ -166,7 +187,7 @@ export function PdfDocLibrary({
       .map((s) => s.trim())
       .filter(Boolean);
     await db.pdfDocuments.update(editingDoc.id, {
-      subject: editSubject.trim() || '未分类',
+      subject: editSubject.trim() || t('common.uncategorized'),
       tags: Array.from(new Set(cleanTags)),
       updatedAt: Date.now(),
     });
@@ -175,20 +196,25 @@ export function PdfDocLibrary({
 
   const handleCreateNotebookSubmit = async () => {
     setErrorMsg('');
-    const tplLabel = getPaperTemplateLabel(nbTemplate);
-    const title = nbTitle.trim() || `${nbSubject.trim() || '课堂'}笔记（${tplLabel}）`;
-    setBusyMsg(`正在生成「${title}」…`);
+    const tplLabel = t(TEMPLATE_KEY_MAP[nbTemplate].label);
+    const title =
+      nbTitle.trim() ||
+      t('pdf.notebookDefaultTitle', {
+        subject: nbSubject.trim() || t('pdf.notebookDefaultSubject'),
+        tpl: tplLabel,
+      });
+    setBusyMsg(t('pdf.creatingNotebook', { title }));
     setNotebookModalOpen(false);
     try {
       await onCreateNotebook({
         title,
-        subject: nbSubject.trim() || '未分类',
+        subject: nbSubject.trim() || t('common.uncategorized'),
         template: nbTemplate,
         initialPages: Math.max(1, Math.min(20, nbPages)),
       });
       setNbTitle('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '新建空白笔记本失败。');
+      setErrorMsg(err instanceof Error ? err.message : t('pdf.createNotebookFail'));
     } finally {
       setBusyMsg('');
     }
@@ -214,7 +240,7 @@ export function PdfDocLibrary({
               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-container)] px-4 py-2 text-xs font-medium text-[var(--accent-on-container)] transition hover:opacity-90 active:scale-[0.97] disabled:opacity-60"
             >
               <NotebookPen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-              新建空白笔记本
+              {t('pdf.newNotebook')}
             </button>
             <input
               ref={fileInputRef}
@@ -234,7 +260,7 @@ export function PdfDocLibrary({
               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--accent-on-primary)] transition hover:bg-[var(--accent-hover)] active:scale-[0.97] disabled:opacity-60"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
-              导入本地文档
+              {t('pdf.importDoc')}
             </button>
           </>
         }
@@ -244,39 +270,39 @@ export function PdfDocLibrary({
       <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-[var(--surface-container)] px-3.5 py-2.5 text-xs">
         <span className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]">
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-          离线一键体验：
+          {t('pdf.quickTryLabel')}
         </span>
         <button
           type="button"
           disabled={Boolean(busyMsg)}
-          onClick={() => void handleGenerate('pdf', '示例数学讲义 PDF')}
+          onClick={() => void handleGenerate('pdf', t('pdf.samplePdfName'))}
           className="rounded-full border border-[var(--accent-primary)]/30 bg-[var(--surface-base)] px-3 py-1 font-medium text-[var(--accent-primary)] transition hover:bg-[var(--accent-container)] active:scale-[0.97] disabled:opacity-60"
         >
-          示例 PDF
+          {t('pdf.samplePdf')}
         </button>
         <button
           type="button"
           disabled={Boolean(busyMsg)}
-          onClick={() => void handleGenerate('markdown', '示例高数 Markdown')}
+          onClick={() => void handleGenerate('markdown', t('pdf.sampleMarkdownName'))}
           className="rounded-full border border-[#0F766E]/30 bg-[var(--surface-base)] px-3 py-1 font-medium text-[#0F766E] transition hover:bg-[#F0FDFA] active:scale-[0.97] disabled:opacity-60 dark:border-[#5EEAD4]/40 dark:bg-[#1E1F20] dark:text-[#5EEAD4] dark:hover:bg-[#134E4A]/45"
         >
-          示例 Markdown 公式
+          {t('pdf.sampleMarkdown')}
         </button>
         <button
           type="button"
           disabled={Boolean(busyMsg)}
-          onClick={() => void handleGenerate('csv', '示例宽表 CSV')}
+          onClick={() => void handleGenerate('csv', t('pdf.sampleCsvName'))}
           className="rounded-full border border-[#047857]/30 bg-[var(--surface-base)] px-3 py-1 font-medium text-[#047857] transition hover:bg-[#ECFDF5] active:scale-[0.97] disabled:opacity-60 dark:border-[#6EE7B7]/40 dark:bg-[#1E1F20] dark:text-[#6EE7B7] dark:hover:bg-[#064E3B]/45"
         >
-          示例宽表 CSV
+          {t('pdf.sampleCsv')}
         </button>
         <button
           type="button"
           disabled={Boolean(busyMsg)}
-          onClick={() => void handleGenerate('image', '示例高清相图 PNG')}
+          onClick={() => void handleGenerate('image', t('pdf.sampleImageName'))}
           className="rounded-full border border-[#BE185D]/30 bg-[var(--surface-base)] px-3 py-1 font-medium text-[#BE185D] transition hover:bg-[#FDF2F8] active:scale-[0.97] disabled:opacity-60 dark:border-[#F9A8D4]/40 dark:bg-[#1E1F20] dark:text-[#F9A8D4] dark:hover:bg-[#831843]/40"
         >
-          示例高清图 (1800×1200)
+          {t('pdf.sampleImage')}
         </button>
       </div>
 
@@ -290,7 +316,7 @@ export function PdfDocLibrary({
                 type="text"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜索标题、文件名、科目或标签…"
+                placeholder={t('pdf.searchPlaceholder')}
                 className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
               />
             </div>
@@ -299,11 +325,11 @@ export function PdfDocLibrary({
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
               className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-              aria-label="按科目筛选"
+              aria-label={t('pdf.filterSubjectAria')}
             >
               {allSubjects.map((s) => (
                 <option key={s} value={s}>
-                  {s === 'all' ? '全部科目' : s}
+                  {s === 'all' ? t('pdf.allSubjects') : s}
                 </option>
               ))}
             </select>
@@ -312,11 +338,11 @@ export function PdfDocLibrary({
               value={tagFilter}
               onChange={(e) => setTagFilter(e.target.value)}
               className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-              aria-label="按标签筛选"
+              aria-label={t('pdf.filterTagAria')}
             >
-              {allTags.map((t) => (
-                <option key={t} value={t}>
-                  {t === 'all' ? '全部标签' : `#${t}`}
+              {allTags.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag === 'all' ? t('pdf.allTags') : `#${tag}`}
                 </option>
               ))}
             </select>
@@ -325,11 +351,11 @@ export function PdfDocLibrary({
               value={sortKey}
               onChange={(e) => setSortKey(e.target.value as SortKey)}
               className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-              aria-label="排序方式"
+              aria-label={t('pdf.sortAria')}
             >
-              <option value="recent_update">按最近更新</option>
-              <option value="recent_open">按最近阅读</option>
-              <option value="title">按名称排序</option>
+              <option value="recent_update">{t('pdf.sortRecentUpdate')}</option>
+              <option value="recent_open">{t('pdf.sortRecentOpen')}</option>
+              <option value="title">{t('pdf.sortTitle')}</option>
             </select>
           </div>
 
@@ -345,7 +371,7 @@ export function PdfDocLibrary({
                     : 'bg-[var(--surface-hover)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover-strong)]'
                 }`}
               >
-                {opt.label}
+                {t(FORMAT_KEY_MAP[opt.id])}
               </button>
             ))}
           </div>
@@ -370,14 +396,14 @@ export function PdfDocLibrary({
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-container)] text-[var(--accent-primary)]">
             <FilePenLine className="h-7 w-7" />
           </div>
-          <h2 className="mt-4 text-base font-semibold text-[var(--text-primary)]">还没有导入任何学习文档</h2>
+          <h2 className="mt-4 text-base font-semibold text-[var(--text-primary)]">{t('pdf.emptyTitle')}</h2>
           <p className="mx-auto mt-1.5 max-w-lg text-xs leading-relaxed text-[var(--text-secondary)]">
-            全部文档文件、原始矢量笔迹、胶带与本页草稿都保存在本机 IndexedDB 中。你可以导入自己的课件/电子书/表格，或点击上方「离线一键体验」立刻试用！
+            {t('pdf.emptyDesc')}
           </p>
         </div>
       ) : filteredDocs.length === 0 ? (
         <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] px-6 py-10 text-center text-xs text-[var(--text-secondary)]">
-          当前筛选条件下没有找到文档，请尝试清空搜索词或切换格式筛选。
+          {t('pdf.noFilterResult')}
         </div>
       ) : (
         <div
@@ -391,7 +417,7 @@ export function PdfDocLibrary({
         >
           {filteredDocs.map((doc) => {
             const docType = doc.docType ?? 'pdf';
-            const badgeLabel = getFormatLabel(docType);
+            const badgeLabel = t(FORMAT_KEY_MAP[docType]);
             const badgeCls = getFormatBadgeClass(docType);
             const extLabel = (doc.fileExtension || '').replace('.', '').toUpperCase();
 
@@ -414,44 +440,50 @@ export function PdfDocLibrary({
                       </span>
                       {doc.isExperimental && (
                         <span className="rounded-md bg-[var(--sem-warn-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--sem-warn-fg)] ring-1 ring-[#F2D29B]">
-                          实验性预览
+                          {t('pdf.experimentalBadge')}
                         </span>
                       )}
                       {doc.notebookTemplate && (
                         <span className="rounded-md bg-[var(--accent-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-on-container)] ring-1 ring-[#C7DBD4]">
-                          {getPaperTemplateLabel(doc.notebookTemplate)}
+                          {t(TEMPLATE_KEY_MAP[doc.notebookTemplate].label)}
                         </span>
                       )}
                       {Boolean(doc.missingOriginalBlob || !doc.pdfBlob || doc.pdfBlob.size === 0) && (
                         <span className="rounded-md bg-[var(--sem-warn-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--sem-warn-fg)] ring-1 ring-[#F2D29B]">
-                          仅批注（缺原文件）
+                          {t('pdf.missingBlobBadge')}
                         </span>
                       )}
                       <span className="rounded-md bg-[var(--surface-hover)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                        {doc.subject || '未分类'}
+                        {doc.subject || t('common.uncategorized')}
                       </span>
                     </div>
                     <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]" title={doc.title}>
                       {doc.title}
                     </h3>
                     <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                      共 {doc.pageCount} 节/页 · {doc.fileSizeKB} KB · 锁定宽{' '}
-                      {doc.lockedBaseWidth ?? 595}px
+                      {t('pdf.docStats', {
+                        pages: doc.pageCount,
+                        size: doc.fileSizeKB,
+                        width: doc.lockedBaseWidth ?? 595,
+                      })}
                     </p>
                     {(doc.tags ?? []).length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1">
-                        {(doc.tags ?? []).map((t) => (
+                        {(doc.tags ?? []).map((tag) => (
                           <span
-                            key={t}
+                            key={tag}
                             className="rounded bg-[var(--surface-hover)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]"
                           >
-                            #{t}
+                            #{tag}
                           </span>
                         ))}
                       </div>
                     )}
                     <p className="mt-1 text-[10px] text-[var(--text-tertiary)]">
-                      上次读到第 {doc.lastOpenedPage} 节 · {new Date(doc.updatedAt).toLocaleString('zh-CN')}
+                      {t('pdf.lastOpened', {
+                        page: doc.lastOpenedPage,
+                        time: formatLocaleDate(doc.updatedAt, locale),
+                      })}
                     </p>
                   </div>
                 </div>
@@ -463,35 +495,35 @@ export function PdfDocLibrary({
                       onClick={() => onOpenDocument(doc)}
                       className="rounded-xl bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)]"
                     >
-                      打开批注
+                      {t('pdf.openAnnotate')}
                     </button>
                     <button
                       type="button"
                       onClick={() => openEditMeta(doc)}
                       className="inline-flex items-center gap-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover-strong)]"
-                      title="编辑科目与标签"
+                      title={t('pdf.editMetaTitle')}
                     >
                       <Tag className="h-3 w-3" />
-                      分类
+                      {t('pdf.categorize')}
                     </button>
                   </div>
 
                   {confirmDeleteUuid === doc.uuid ? (
                     <div className="flex items-center gap-1.5 text-[11px]">
-                      <span className="text-[var(--sem-danger-fg)]">连同批注删除？</span>
+                      <span className="text-[var(--sem-danger-fg)]">{t('pdf.confirmDeleteWithInk')}</span>
                       <button
                         type="button"
                         onClick={() => void handleConfirmDelete(doc.uuid)}
                         className="rounded-lg bg-[var(--sem-danger-fg)] px-2 py-1 font-medium text-[var(--surface-base)]"
                       >
-                        确认
+                        {t('common.confirm')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteUuid(null)}
                         className="rounded-lg border border-[var(--divider)] px-2 py-1 text-[var(--text-secondary)]"
                       >
-                        取消
+                        {t('common.cancel')}
                       </button>
                     </div>
                   ) : (
@@ -501,7 +533,7 @@ export function PdfDocLibrary({
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[var(--sem-danger-fg)] hover:bg-[var(--sem-danger-bg)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      删除
+                      {t('common.delete')}
                     </button>
                   )}
                 </div>
@@ -524,17 +556,17 @@ export function PdfDocLibrary({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                  新建空白手写笔记本
+                  {t('pdf.notebookModalTitle')}
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  纯矢量模板纸（绝无手写美化），原生支持笔触切换、胶带、草稿区与导出 PDF。
+                  {t('pdf.notebookModalDesc')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setNotebookModalOpen(false)}
                 className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-base)]"
-                aria-label="关闭新建弹窗"
+                aria-label={t('pdf.closeModalAria')}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -582,10 +614,10 @@ export function PdfDocLibrary({
                       }
                     />
                     <span className="text-xs font-semibold text-[var(--text-primary)]">
-                      {tpl.label}
+                      {t(TEMPLATE_KEY_MAP[tpl.id].label)}
                     </span>
                     <span className="mt-0.5 text-[10px] leading-snug text-[var(--text-secondary)]">
-                      {tpl.description}
+                      {t(TEMPLATE_KEY_MAP[tpl.id].desc)}
                     </span>
                   </button>
                 );
@@ -594,29 +626,29 @@ export function PdfDocLibrary({
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <label className="block space-y-1 text-xs sm:col-span-2">
-                <span className="font-medium text-[var(--text-primary)]">笔记本标题</span>
+                <span className="font-medium text-[var(--text-primary)]">{t('pdf.notebookTitleLabel')}</span>
                 <input
                   type="text"
                   value={nbTitle}
                   onChange={(e) => setNbTitle(e.target.value)}
-                  placeholder="留空自动生成，如：高数课堂康奈尔笔记"
+                  placeholder={t('pdf.notebookTitlePlaceholder')}
                   className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </label>
               <label className="block space-y-1 text-xs">
-                <span className="font-medium text-[var(--text-primary)]">科目</span>
+                <span className="font-medium text-[var(--text-primary)]">{t('snap.subjectLabel')}</span>
                 <input
                   type="text"
                   value={nbSubject}
                   onChange={(e) => setNbSubject(e.target.value)}
-                  placeholder="高等数学"
+                  placeholder={t('common.defaultMath')}
                   className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </label>
             </div>
 
             <label className="flex items-center gap-3 text-xs text-[var(--text-primary)]">
-              <span className="font-medium">初始页数：</span>
+              <span className="font-medium">{t('pdf.initialPagesLabel')}</span>
               <input
                 type="number"
                 min={1}
@@ -625,7 +657,7 @@ export function PdfDocLibrary({
                 onChange={(e) => setNbPages(Math.max(1, Math.min(20, Number(e.target.value) || 2)))}
                 className="w-20 rounded-lg border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1 text-center text-xs"
               />
-              <span className="text-[11px] text-[var(--text-tertiary)]">进入后随时可「+ 加一页 / 删本页」</span>
+              <span className="text-[11px] text-[var(--text-tertiary)]">{t('pdf.initialPagesHint')}</span>
             </label>
 
             <div className="flex justify-end gap-2 pt-1">
@@ -634,14 +666,14 @@ export function PdfDocLibrary({
                 onClick={() => setNotebookModalOpen(false)}
                 className="rounded-xl border border-[var(--divider)] px-3.5 py-1.5 text-xs text-[var(--text-secondary)]"
               >
-                取消
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={() => void handleCreateNotebookSubmit()}
                 className="rounded-xl bg-[var(--accent-primary)] px-4 py-1.5 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)]"
               >
-                立即创建并开始书写
+                {t('pdf.createAndWrite')}
               </button>
             </div>
           </div>
@@ -659,34 +691,34 @@ export function PdfDocLibrary({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">编辑科目与标签</h3>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t('pdf.editMetaTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setEditingDoc(null)}
                 className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-base)]"
-                aria-label="关闭编辑"
+                aria-label={t('pdf.closeEditAria')}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <p className="truncate text-xs text-[var(--text-secondary)]">{editingDoc.title}</p>
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-primary)]">科目</span>
+              <span className="font-medium text-[var(--text-primary)]">{t('snap.subjectLabel')}</span>
               <input
                 type="text"
                 value={editSubject}
                 onChange={(e) => setEditSubject(e.target.value)}
-                placeholder="如：高等数学、数据结构、大学物理"
+                placeholder={t('pdf.subjectPlaceholder')}
                 className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
               />
             </label>
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-primary)]">标签（逗号或空格分隔）</span>
+              <span className="font-medium text-[var(--text-primary)]">{t('pdf.tagsInputLabel')}</span>
               <input
                 type="text"
                 value={editTagsText}
                 onChange={(e) => setEditTagsText(e.target.value)}
-                placeholder="如：期中复习, 重点, 错题"
+                placeholder={t('pdf.tagsInputPlaceholder')}
                 className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
               />
             </label>
@@ -696,33 +728,19 @@ export function PdfDocLibrary({
                 onClick={() => setEditingDoc(null)}
                 className="rounded-xl border border-[var(--divider)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
               >
-                取消
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={() => void saveEditMeta()}
                 className="rounded-xl bg-[var(--accent-primary)] px-4 py-1.5 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)]"
               >
-                保存
+                {t('common.save')}
               </button>
             </div>
           </div>
         </div>
       )}
-
-      <div className="rounded-xl border border-[var(--divider-subtle)] bg-[var(--surface-hover)] px-4 py-3 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-        开源合规说明：主力引擎选用 <code className="rounded bg-[var(--surface-container)] px-1">pdfjs-dist</code>（Apache-2.0）、
-        <code className="rounded bg-[var(--surface-container)] px-1">pdf-lib</code>（MIT）、
-        <code className="rounded bg-[var(--surface-container)] px-1">perfect-freehand</code>（MIT）、
-        <code className="rounded bg-[var(--surface-container)] px-1">docx-preview</code>（Apache-2.0）、
-        <code className="rounded bg-[var(--surface-container)] px-1">exceljs</code>（MIT）、
-        <code className="rounded bg-[var(--surface-container)] px-1">pptx-preview</code>（ISC）、
-        <code className="rounded bg-[var(--surface-container)] px-1">foliate-js</code>（MIT）、
-        <code className="rounded bg-[var(--surface-container)] px-1">jszip</code>（MIT/GPL 双协议选用 MIT）、
-        <code className="rounded bg-[var(--surface-container)] px-1">dompurify</code>（Apache-2.0/MPL 双协议选用 Apache-2.0）、
-        <code className="rounded bg-[var(--surface-container)] px-1">html-to-image</code>（MIT）与按需懒加载的
-        <code className="rounded bg-[var(--surface-container)] px-1">@p10node/office-engine</code>（MIT，仅打开旧版/扩展办公格式时加载）。绝不使用 tldraw、绝不引入百兆级 LibreOffice WASM、绝不做手写美化。
-      </div>
     </div>
   );
 }
