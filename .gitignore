@@ -1,0 +1,35 @@
+node_modules/
+dist/
+coverage/
+.vite/
+.DS_Store
+Thumbs.db
+*.local
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 环境变量与私密配置（严禁提交到 Git！）
+.env
+.env.*
+!.env.example
+
+# 编辑器本地配置
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Android 签名文件、构建产物与敏感配置（严禁提交到 Git！）
+android/signing/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.apk
+*.aab
+keystore.properties
+android/local.properties
+android/.gradle/
+android/app/build/
+android/build/

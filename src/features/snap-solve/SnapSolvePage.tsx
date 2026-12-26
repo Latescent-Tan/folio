@@ -1,0 +1,1158 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  CheckCircle2,
+  ClipboardPaste,
+  ImagePlus,
+  Lightbulb,
+  Loader2,
+  MessageSquarePlus,
+  Plus,
+  RotateCcw,
+  Save,
+  Send,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+  ZoomIn,
+  Zap,
+} from 'lucide-react';
+import { db, getDeviceId } from '../../db/database';
+import {
+  ERROR_REASONS,
+  createUuid,
+  type ErrorReason,
+  type FollowUpMessage,
+  type MistakeImageMeta,
+  type SlotConfig,
+  type SolveMode,
+} from '../../db/types';
+import { compressImageFile } from '../../services/image/compress';
+import {
+  callChatCompletionStream,
+  type ChatMessageInput,
+} from '../../services/ai/client';
+import type { ClassifiedAiError } from '../../services/ai/errorGuard';
+import {
+  DEMO_PROBLEM,
+  buildSolveSystemPrompt,
+  extractMistakeCardMeta,
+  stripStreamingMetaBlock,
+} from '../../services/ai/prompts';
+import { SafeMathMarkdown } from '../../components/SafeMathMarkdown';
+import { CorsNoticeCard } from '../../components/CorsNoticeCard';
+import { PageHero } from '../../components/PageHero';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { useI18n } from '../../i18n';
+
+type SolveStage = 'idle' | 'preparing' | 'waiting' | 'thinking' | 'streaming';
+
+interface SnapSolvePageProps {
+  isActive?: boolean;
+  visionConfig?: SlotConfig;
+  activeSolveSlot?: SlotConfig;
+  usingFallbackForSolve: boolean;
+  onResetSolveSlot: () => void;
+  onOpenSettings: () => void;
+  onOpenLightbox: (src: string) => void;
+  onAiError: (error: ClassifiedAiError) => void;
+  onUsageUpdated: () => void;
+  onSavedMistake: () => void;
+}
+
+export function SnapSolvePage({
+  isActive = true,
+  visionConfig,
+  activeSolveSlot,
+  usingFallbackForSolve,
+  onResetSolveSlot,
+  onOpenSettings,
+  onOpenLightbox,
+  onAiError,
+  onUsageUpdated,
+  onSavedMistake,
+}: SnapSolvePageProps) {
+  const { t } = useI18n();
+  const { isLandscapeWide } = useViewportLayout();
+  const effectiveSlot = activeSolveSlot ?? visionConfig;
+  const isSlotReady = Boolean(
+    effectiveSlot?.apiKey.trim() &&
+      effectiveSlot?.baseUrl.trim() &&
+      effectiveSlot?.model.trim(),
+  );
+
+  const [mode, setMode] = useState<SolveMode>('socratic');
+  const [imageDataUrl, setImageDataUrl] = useState<string>('');
+  const [imageMeta, setImageMeta] = useState<MistakeImageMeta | undefined>(undefined);
+  const [originalSizeKB, setOriginalSizeKB] = useState<number>(0);
+  const [questionText, setQuestionText] = useState<string>('');
+  const [isDragging, setIsDragging] = useState(false);
+  const [isCompressing, setIsCompressing] = useState(false);
+
+  const [isSolving, setIsSolving] = useState(false);
+  const [solveStage, setSolveStage] = useState<SolveStage>('idle');
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [stoppedNotice, setStoppedNotice] = useState('');
+  const [welcomeAnimKey, setWelcomeAnimKey] = useState(0);
+  const [isDemoSession, setIsDemoSession] = useState(false);
+  const [analysisMarkdown, setAnalysisMarkdown] = useState('');
+  const [followUpMessages, setFollowUpMessages] = useState<FollowUpMessage[]>([]);
+  const [followUpInput, setFollowUpInput] = useState('');
+  const [isFollowingUp, setIsFollowingUp] = useState(false);
+
+  const [corsError, setCorsError] = useState<ClassifiedAiError | null>(null);
+  const [inlineError, setInlineError] = useState<string>('');
+  const [saveNotice, setSaveNotice] = useState<string>('');
+
+  // 可编辑错题档案卡片字段
+  const [showCardDraft, setShowCardDraft] = useState(false);
+  const [cardSubject, setCardSubject] = useState('高等数学');
+  const [cardTags, setCardTags] = useState<string[]>([]);
+  const [newTagInput, setNewTagInput] = useState('');
+  const [cardReason, setCardReason] = useState<ErrorReason>('概念模糊');
+  const [cardPitfall, setCardPitfall] = useState('');
+
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const albumInputRef = useRef<HTMLInputElement>(null);
+  const solveAbortRef = useRef<AbortController | null>(null);
+  const followUpAbortRef = useRef<AbortController | null>(null);
+  const isActiveRef = useRef(isActive);
+  const streamThrottleRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
+
+  // 组件卸载时中断正在进行的请求
+  useEffect(() => {
+    return () => {
+      solveAbortRef.current?.abort();
+      followUpAbortRef.current?.abort();
+      if (streamThrottleRef.current !== null) {
+        window.clearTimeout(streamThrottleRef.current);
+      }
+    };
+  }, []);
+
+  // 等待首字 / 流式期间实时秒表
+  useEffect(() => {
+    if (!isSolving) {
+      setElapsedSec(0);
+      return undefined;
+    }
+    const started = Date.now();
+    setElapsedSec(0);
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isSolving]);
+
+  const handleImageBlob = async (blob: File | Blob) => {
+    setInlineError('');
+    setIsCompressing(true);
+    try {
+      const compressed = await compressImageFile(blob, {
+        maxLongEdge: 1280,
+        quality: 0.8,
+      });
+      setImageDataUrl(compressed.dataUrl);
+      setImageMeta({
+        width: compressed.width,
+        height: compressed.height,
+        sizeKB: compressed.sizeKB,
+      });
+      setOriginalSizeKB(compressed.originalSizeKB);
+      setIsDemoSession(false);
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : '图片处理失败，请重试');
+    } finally {
+      setIsCompressing(false);
+    }
+  };
+
+  // 支持电脑端直接 Ctrl+V 粘贴剪贴板截图（仅当前可见页生效，防止切页保活后劫持粘贴）
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      if (!isActiveRef.current) return;
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            event.preventDefault();
+            void handleImageBlob(blob);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
+
+  const stopGeneration = () => {
+    solveAbortRef.current?.abort();
+    followUpAbortRef.current?.abort();
+  };
+
+  const handleResetAll = () => {
+    stopGeneration();
+    if (streamThrottleRef.current !== null) {
+      window.clearTimeout(streamThrottleRef.current);
+      streamThrottleRef.current = null;
+    }
+    setImageDataUrl('');
+    setImageMeta(undefined);
+    setOriginalSizeKB(0);
+    setQuestionText('');
+    setIsDemoSession(false);
+    setAnalysisMarkdown('');
+    setFollowUpMessages([]);
+    setFollowUpInput('');
+    setShowCardDraft(false);
+    setCardTags([]);
+    setNewTagInput('');
+    setCardPitfall('');
+    setInlineError('');
+    setCorsError(null);
+    setSaveNotice('');
+    setStoppedNotice('');
+    setIsSolving(false);
+    setIsFollowingUp(false);
+    setSolveStage('idle');
+    setWelcomeAnimKey((k) => k + 1);
+  };
+
+  const clearImage = () => {
+    setImageDataUrl('');
+    setImageMeta(undefined);
+    setOriginalSizeKB(0);
+  };
+
+  const applyDraftMeta = (subject: string, tags: string[], errorReason: ErrorReason, pitfall: string) => {
+    setCardSubject(subject);
+    setCardTags(tags);
+    setCardReason(errorReason);
+    setCardPitfall(pitfall);
+    setShowCardDraft(true);
+  };
+
+  const handleLoadDemo = () => {
+    setInlineError('');
+    setCorsError(null);
+    setSaveNotice('');
+    setIsDemoSession(true);
+    setQuestionText(DEMO_PROBLEM.questionText);
+    setAnalysisMarkdown(
+      mode === 'socratic' ? DEMO_PROBLEM.socraticReply : DEMO_PROBLEM.fastReply,
+    );
+    setFollowUpMessages([]);
+    applyDraftMeta(
+      DEMO_PROBLEM.subject,
+      DEMO_PROBLEM.tags,
+      DEMO_PROBLEM.errorReason,
+      DEMO_PROBLEM.pitfall,
+    );
+  };
+
+  const runSolve = async (overrideMode?: SolveMode) => {
+    const targetMode = overrideMode ?? mode;
+    if (overrideMode) setMode(overrideMode);
+    setInlineError('');
+    setCorsError(null);
+    setSaveNotice('');
+    setStoppedNotice('');
+
+    if (isDemoSession && !imageDataUrl && questionText.trim() === DEMO_PROBLEM.questionText) {
+      setAnalysisMarkdown(
+        targetMode === 'socratic' ? DEMO_PROBLEM.socraticReply : DEMO_PROBLEM.fastReply,
+      );
+      applyDraftMeta(
+        DEMO_PROBLEM.subject,
+        DEMO_PROBLEM.tags,
+        DEMO_PROBLEM.errorReason,
+        DEMO_PROBLEM.pitfall,
+      );
+      return;
+    }
+
+    if (!imageDataUrl && !questionText.trim()) {
+      setInlineError('请先拍题/上传图片，或输入补充文字题目；也可以点击「载入演示题体验」。');
+      return;
+    }
+
+    if (!effectiveSlot || !isSlotReady) {
+      setInlineError('还没有配置拍题识图模型的 API Key，请先去「模型与 Key 设置」填写后再发起真实识图。');
+      return;
+    }
+
+    solveAbortRef.current?.abort();
+    const controller = new AbortController();
+    solveAbortRef.current = controller;
+
+    setIsSolving(true);
+    setSolveStage(imageDataUrl ? 'preparing' : 'waiting');
+    setIsDemoSession(false);
+    setAnalysisMarkdown('');
+    setShowCardDraft(false);
+    if (targetMode === 'socratic' && !overrideMode) {
+      setFollowUpMessages([]);
+    }
+
+    const userContent: ChatMessageInput['content'] = [];
+    const promptText = questionText.trim()
+      ? `请分析这道题。学生补充说明：${questionText.trim()}`
+      : '请仔细阅读图片中的题目并按要求讲解。';
+    userContent.push({ type: 'text', text: promptText });
+    if (imageDataUrl) {
+      userContent.push({ type: 'image_url', image_url: { url: imageDataUrl } });
+    }
+
+    let latestPendingText = '';
+    const flushStreamPreview = (raw: string) => {
+      const visible = stripStreamingMetaBlock(raw);
+      setAnalysisMarkdown(visible);
+    };
+
+    const res = await callChatCompletionStream({
+      config: effectiveSlot,
+      messages: [
+        { role: 'system', content: buildSolveSystemPrompt(targetMode) },
+        { role: 'user', content: userContent },
+      ],
+      temperature: targetMode === 'socratic' ? 0.35 : 0.2,
+      signal: controller.signal,
+      onThinking: () => {
+        setSolveStage((prev) => (prev === 'streaming' ? prev : 'thinking'));
+      },
+      onToken: (_delta, fullText) => {
+        setSolveStage('streaming');
+        latestPendingText = fullText;
+        if (streamThrottleRef.current === null) {
+          streamThrottleRef.current = window.setTimeout(() => {
+            streamThrottleRef.current = null;
+            flushStreamPreview(latestPendingText);
+          }, 60);
+        }
+      },
+    });
+
+    if (streamThrottleRef.current !== null) {
+      window.clearTimeout(streamThrottleRef.current);
+      streamThrottleRef.current = null;
+    }
+
+    if (solveAbortRef.current === controller) {
+      solveAbortRef.current = null;
+    }
+    setIsSolving(false);
+    setSolveStage('idle');
+
+    if (res.aborted) {
+      if (res.ok && res.content) {
+        onUsageUpdated();
+        const { cleanMarkdown, meta } = extractMistakeCardMeta(res.content);
+        setAnalysisMarkdown(cleanMarkdown);
+        applyDraftMeta(meta.subject, meta.tags, meta.errorReason, meta.pitfall);
+        setStoppedNotice('已停止生成，保留当前已输出内容（已按实际字数计入用量估算）。');
+      } else {
+        setStoppedNotice('已取消本次生成。');
+      }
+      return;
+    }
+
+    if (!res.ok) {
+      const err = res.error;
+      if (err) {
+        if (err.kind === 'cors_or_network') {
+          setCorsError(err);
+        } else if (err.kind === 'billing_exhausted') {
+          onAiError(err);
+        } else {
+          setInlineError(`${err.title}：${err.message} ${err.suggestion}`);
+        }
+      }
+      return;
+    }
+
+    onUsageUpdated();
+    const { cleanMarkdown, meta } = extractMistakeCardMeta(res.content ?? '');
+    setAnalysisMarkdown(cleanMarkdown || '模型已返回空内容，请尝试重新分析。');
+    applyDraftMeta(meta.subject, meta.tags, meta.errorReason, meta.pitfall);
+  };
+
+  const handleSendFollowUp = async (presetText?: string) => {
+    const userText = (presetText ?? followUpInput).trim();
+    if (!userText) return;
+    setInlineError('');
+    setCorsError(null);
+
+    const userMsg: FollowUpMessage = {
+      id: createUuid(),
+      role: 'user',
+      content: userText,
+      createdAt: Date.now(),
+    };
+    setFollowUpMessages((prev) => [...prev, userMsg]);
+    setFollowUpInput('');
+
+    // 演示模式下离线模拟一轮启发追问回复
+    if (isDemoSession && !isSlotReady) {
+      const replyMsg: FollowUpMessage = {
+        id: createUuid(),
+        role: 'assistant',
+        content: DEMO_PROBLEM.demoFollowUpAssistant,
+        createdAt: Date.now(),
+      };
+      setFollowUpMessages((prev) => [...prev, replyMsg]);
+      return;
+    }
+
+    if (!effectiveSlot || !isSlotReady) {
+      setInlineError('当前未配置可用模型 Key，已先记录你的提问；配置后即可继续多轮追问。');
+      return;
+    }
+
+    followUpAbortRef.current?.abort();
+    const controller = new AbortController();
+    followUpAbortRef.current = controller;
+
+    const assistantMsgId = createUuid();
+    setFollowUpMessages((prev) => [
+      ...prev,
+      { id: assistantMsgId, role: 'assistant', content: '正在思考中…', createdAt: Date.now() },
+    ]);
+    setIsFollowingUp(true);
+
+    const history: ChatMessageInput[] = [
+      { role: 'system', content: buildSolveSystemPrompt(mode) },
+      {
+        role: 'user',
+        content: imageDataUrl
+          ? [
+              { type: 'text', text: questionText.trim() || '请看图解答这道题' },
+              { type: 'image_url', image_url: { url: imageDataUrl } },
+            ]
+          : questionText.trim() || '请讲解这道题',
+      },
+      { role: 'assistant', content: analysisMarkdown },
+      ...followUpMessages.map((m) => ({
+        role: m.role,
+        content: m.content,
+      })),
+      { role: 'user', content: userText },
+    ];
+
+    let pendingReply = '';
+    let replyTimer: number | null = null;
+    const res = await callChatCompletionStream({
+      config: effectiveSlot,
+      messages: history,
+      temperature: 0.35,
+      signal: controller.signal,
+      onToken: (_delta, fullText) => {
+        pendingReply = stripStreamingMetaBlock(fullText);
+        if (replyTimer === null) {
+          replyTimer = window.setTimeout(() => {
+            replyTimer = null;
+            setFollowUpMessages((prev) =>
+              prev.map((m) => (m.id === assistantMsgId ? { ...m, content: pendingReply } : m)),
+            );
+          }, 60);
+        }
+      },
+    });
+    if (replyTimer !== null) window.clearTimeout(replyTimer);
+    if (followUpAbortRef.current === controller) followUpAbortRef.current = null;
+    setIsFollowingUp(false);
+
+    if (res.aborted) {
+      if (res.ok && res.content) {
+        onUsageUpdated();
+        const { cleanMarkdown } = extractMistakeCardMeta(res.content);
+        setFollowUpMessages((prev) =>
+          prev.map((m) => (m.id === assistantMsgId ? { ...m, content: cleanMarkdown } : m)),
+        );
+      } else {
+        setFollowUpMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+      }
+      return;
+    }
+
+    if (!res.ok) {
+      setFollowUpMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+      const err = res.error;
+      if (err?.kind === 'cors_or_network') {
+        setCorsError(err);
+      } else if (err?.kind === 'billing_exhausted') {
+        onAiError(err);
+      } else if (err) {
+        setInlineError(`${err.title}：${err.message}`);
+      }
+      return;
+    }
+
+    onUsageUpdated();
+    const { cleanMarkdown } = extractMistakeCardMeta(res.content ?? '');
+    setFollowUpMessages((prev) =>
+      prev.map((m) =>
+        m.id === assistantMsgId
+          ? { ...m, content: cleanMarkdown || '模型已返回空内容。' }
+          : m,
+      ),
+    );
+  };
+
+  const handleAddTag = () => {
+    const t = newTagInput.trim();
+    if (!t || cardTags.includes(t)) return;
+    setCardTags((prev) => [...prev, t].slice(0, 8));
+    setNewTagInput('');
+  };
+
+  const handleSaveMistake = async () => {
+    if (!analysisMarkdown.trim()) return;
+    const now = Date.now();
+    const deviceId = await getDeviceId();
+    await db.mistakes.add({
+      uuid: createUuid(),
+      subject: cardSubject.trim() || '未分类科目',
+      tags: cardTags.length > 0 ? cardTags : ['待补充知识点'],
+      errorReason: cardReason,
+      mastery: 'unmastered',
+      imageDataUrl: imageDataUrl || undefined,
+      imageMeta,
+      questionText: questionText.trim() || undefined,
+      solveMode: mode,
+      analysisMarkdown,
+      pitfall: cardPitfall.trim() || '请补充这道题的核心避坑点。',
+      personalNote: '',
+      followUpMessages: followUpMessages.length > 0 ? followUpMessages : undefined,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'local',
+      deletedAt: null,
+      deviceId,
+      sourceRef: { module: 'snap' },
+    });
+    setSaveNotice('已保存到本地错题档案库！可以去「笔记与错题库」随时筛选复盘。');
+    onSavedMistake();
+  };
+
+  const hasAnyDraftContent = Boolean(
+    imageDataUrl || questionText.trim() || analysisMarkdown.trim() || followUpMessages.length > 0,
+  );
+
+  const stageStatusText =
+    solveStage === 'preparing'
+      ? t('snap.stagePreparing', { s: elapsedSec })
+      : solveStage === 'thinking'
+        ? t('snap.stageThinking', { s: elapsedSec })
+        : solveStage === 'streaming'
+          ? t('snap.stageStreaming', { s: elapsedSec })
+          : t('snap.stageWaiting', { s: elapsedSec });
+
+  return (
+    <div
+      className={`mx-auto min-w-0 space-y-4 sm:space-y-5 ${
+        isLandscapeWide ? 'max-w-7xl' : 'max-w-3xl'
+      }`}
+    >
+      {/* 空态居中统一 Hero 标语头；有内容态保留紧凑操作头与清空按钮 */}
+      {!hasAnyDraftContent && !isSolving ? (
+        <PageHero
+          key={`welcome-${welcomeAnimKey}`}
+          logoIdPrefix="folio-hero-snap"
+          prefix={t('snap.welcomePrefix')}
+          highlight={t('snap.welcomeHighlight')}
+          suffix={t('snap.welcomeSuffix')}
+          subtitle={t('app.tagline')}
+          className="m3-page-enter"
+          actions={
+            <button
+              type="button"
+              onClick={handleLoadDemo}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-container)] px-4 py-2 text-xs font-medium text-[var(--accent-on-container)] transition hover:opacity-90 active:scale-[0.97]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {t('snap.loadDemo')}
+            </button>
+          }
+        />
+      ) : (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+              {t('snap.title')}
+            </h1>
+            <p className="mt-0.5 break-words text-sm text-[var(--text-secondary)]">
+              {t('snap.subtitle')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-container)] px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] active:scale-[0.97]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t('snap.reset')}
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadDemo}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-container)] px-4 py-2 text-xs font-medium text-[var(--accent-on-container)] transition hover:opacity-90 active:scale-[0.97]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {t('snap.loadDemo')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 备用模型切换状态提示 */}
+      {usingFallbackForSolve && effectiveSlot && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--accent-container)] px-4 py-2.5 text-sm text-[var(--accent-on-container)]">
+          <span>
+            当前拍题已临时切换为<strong>「备用兜底模型」</strong>（{effectiveSlot.model || '未填模型名'}）。
+          </span>
+          <button
+            type="button"
+            onClick={onResetSolveSlot}
+            className="rounded-full bg-[var(--surface-base)] px-3 py-1 text-xs font-medium text-[var(--accent-primary)] transition active:scale-[0.97]"
+          >
+            切回拍题识图主槽位
+          </button>
+        </div>
+      )}
+
+      {/* 未配置 Key 温和引导条 */}
+      {!isSlotReady && !isDemoSession && (
+        <div className="flex flex-col gap-2 rounded-2xl bg-[var(--surface-container)] px-4 py-3 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+          <span>{t('snap.needKeyBanner')}</span>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="shrink-0 self-start rounded-full bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-on-primary)] transition hover:bg-[var(--accent-hover)] active:scale-[0.97] sm:self-center"
+          >
+            {t('snap.goSettings')}
+          </button>
+        </div>
+      )}
+
+      {/* 横屏宽屏启用左右双栏分屏（左原题、右独立滚动解析）；手机/平板竖屏维持上题下解析 */}
+      <div
+        className={`grid min-w-0 max-w-full gap-4 sm:gap-5 ${
+          isLandscapeWide ? 'grid-cols-12 items-start' : 'grid-cols-1'
+        }`}
+      >
+        {/* 左栏：题目图片与答疑模式 */}
+        <section
+          className={`min-w-0 max-w-full space-y-4 ${
+            isLandscapeWide ? 'col-span-5' : ''
+          }`}
+        >
+          <div className="min-w-0 max-w-full box-border overflow-hidden rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('snap.step1')}</h2>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-base)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+                <ClipboardPaste className="h-3 w-3" />
+                {t('snap.pasteHint')}
+              </span>
+            </div>
+
+            {/* 隐藏的文件选择器 */}
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleImageBlob(file);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={albumInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleImageBlob(file);
+                e.target.value = '';
+              }}
+            />
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file && file.type.startsWith('image/')) {
+                  void handleImageBlob(file);
+                }
+              }}
+              className={`mt-3 rounded-xl border-2 border-dashed p-4 text-center transition ${
+                isDragging
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-container)]'
+                  : 'border-[var(--divider)] bg-[var(--surface-hover)]'
+              }`}
+            >
+              {isCompressing ? (
+                <div className="flex flex-col items-center gap-2 py-8 text-sm text-[var(--text-secondary)]">
+                  <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-primary)]" />
+                  正在智能压缩（保持公式清晰，长边 ≤ 1280px）…
+                </div>
+              ) : imageDataUrl ? (
+                <div className="space-y-2.5">
+                  <div className="group relative overflow-hidden rounded-xl border border-[var(--divider)] bg-[var(--surface-container)]">
+                    <img
+                      src={imageDataUrl}
+                      alt="已上传的题目图片"
+                      className="max-h-72 w-full cursor-zoom-in object-contain"
+                      onClick={() => onOpenLightbox(imageDataUrl)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onOpenLightbox(imageDataUrl)}
+                      className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-xs text-white backdrop-blur-xs hover:bg-black/80"
+                    >
+                      <ZoomIn className="h-3.5 w-3.5" />
+                      放大
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                    <span>
+                      {imageMeta?.width}×{imageMeta?.height}px · 约 {imageMeta?.sizeKB} KB
+                      {originalSizeKB > (imageMeta?.sizeKB ?? 0)
+                        ? `（原图 ${originalSizeKB} KB）`
+                        : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearImage}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[var(--sem-danger-fg)] hover:bg-[var(--sem-danger-bg)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      移除
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-5">
+                  <p className="text-sm font-medium text-[var(--text-primary)]">拖放图片到此处，或直接粘贴截图</p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    自动将长边控制在 1280px 以内（JPEG 质量 0.8），兼顾公式清晰与识图提速
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3 py-2.5 text-sm font-medium text-[var(--accent-on-primary)] transition hover:bg-[var(--accent-hover)]"
+                >
+                  <Camera className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{t('snap.camera')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => albumInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] px-3 py-2.5 text-sm font-medium text-[var(--text-primary)] transition hover:bg-[var(--surface-base)]"
+                >
+                  <ImagePlus className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{t('snap.album')}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 补充文字说明 */}
+            <div className="mt-4">
+              <label
+                htmlFor="question-supplement"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                补充文字条件 / 直接粘贴题干（选填）
+              </label>
+              <textarea
+                id="question-supplement"
+                rows={3}
+                value={questionText}
+                onChange={(e) => setQuestionText(e.target.value)}
+                placeholder="例如：我算到第三步卡住了，帮我看看哪里漏了条件…"
+                className="mt-1.5 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+              />
+            </div>
+
+            {/* 双模式切换 */}
+            <div className="mt-4">
+              <span className="block text-xs font-medium text-[var(--text-secondary)]">2. 选择答疑模式</span>
+              <div className="mt-1.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMode('socratic')}
+                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition ${
+                    mode === 'socratic'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-container)] text-[var(--accent-on-container)]'
+                      : 'border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+                    <Lightbulb className="h-4 w-4" />
+                    启发引导
+                  </span>
+                  <span className="mt-1 text-[11px] leading-snug opacity-85">
+                    先提示思路，不剧透答案
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('fast')}
+                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition ${
+                    mode === 'fast'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-container)] text-[var(--accent-on-container)]'
+                      : 'border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+                    <Zap className="h-4 w-4" />
+                    速通解析
+                  </span>
+                  <span className="mt-1 text-[11px] leading-snug opacity-85">
+                    直接给完整步骤与答案
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {isSolving ? (
+              <div className="mt-4 flex gap-2">
+                <div className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent-container)] px-3 py-3 text-xs font-medium text-[var(--accent-on-container)] sm:text-sm">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent-primary)]" />
+                  <span className="truncate">{stageStatusText}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={stopGeneration}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-3.5 py-3 text-xs font-semibold text-[var(--sem-danger-fg)] transition hover:bg-[var(--sem-danger-bg)] sm:text-sm"
+                >
+                  <Square className="h-3.5 w-3.5 shrink-0 fill-current" />
+                  {t('snap.stopGen')}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void runSolve()}
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-3 text-sm font-semibold text-[var(--accent-on-primary)] transition hover:bg-[var(--accent-hover)]"
+              >
+                <Sparkles className="h-4 w-4 shrink-0" />
+                {mode === 'socratic' ? t('snap.startSocratic') : t('snap.startFast')}
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* 右栏：解析结果、多轮追问、错题档案卡（横屏独立滚动，边对照原题边看解析） */}
+        <section
+          className={`min-w-0 max-w-full space-y-4 ${
+            isLandscapeWide
+              ? 'col-span-7 max-h-[calc(100dvh-10rem)] overflow-y-auto pr-1'
+              : ''
+          }`}
+        >
+          {corsError && (
+            <CorsNoticeCard
+              providerName={corsError.providerName}
+              detailText={corsError.rawSnippet}
+              onDismiss={() => setCorsError(null)}
+            />
+          )}
+
+          {inlineError && (
+            <div className="break-words rounded-xl border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-4 py-3 text-sm text-[var(--sem-danger-fg)]">
+              {inlineError}
+            </div>
+          )}
+
+          {stoppedNotice && (
+            <div className="break-words rounded-xl border border-[var(--sem-warn-fg)]/25 bg-[var(--sem-warn-bg)] px-4 py-2.5 text-xs text-[var(--sem-warn-fg)]">
+              {stoppedNotice}
+            </div>
+          )}
+
+          {/* 解析结果卡 */}
+          <div className="min-w-0 max-w-full box-border overflow-hidden rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--divider-subtle)] pb-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  AI 解析区 · {mode === 'socratic' ? '启发引导' : '速通解析'}
+                </h2>
+                {isDemoSession && (
+                  <span className="rounded-full bg-[var(--accent-container)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-primary)]">
+                    离线演示题
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isSolving && (
+                  <button
+                    type="button"
+                    onClick={stopGeneration}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-2.5 py-1 text-xs font-medium text-[var(--sem-danger-fg)] hover:bg-[var(--sem-danger-bg)]"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                    停止生成
+                  </button>
+                )}
+                {!isSolving && analysisMarkdown && mode === 'socratic' && (
+                  <button
+                    type="button"
+                    onClick={() => void runSolve('fast')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-container)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--surface-hover-strong)]"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    还是卡住了，展开完整解析
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isSolving && (
+              <div className="mt-3 space-y-2 rounded-2xl bg-[var(--surface-hover)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
+                <div className="flex items-center gap-2">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#4285F4]" />
+                  <span className="min-w-0 flex-1 break-words">{stageStatusText}</span>
+                </div>
+                <div className="ai-thinking-bar" />
+              </div>
+            )}
+
+            {analysisMarkdown || isSolving ? (
+              <div className="mt-3 min-w-0 max-w-full space-y-4">
+                {questionText.trim() && (
+                  <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--divider-subtle)] bg-[var(--surface-hover)] px-3 py-2.5">
+                    <div className="text-[11px] font-medium text-[var(--text-secondary)]">题目内容</div>
+                    <SafeMathMarkdown content={questionText} className="mt-1 text-sm" />
+                  </div>
+                )}
+
+                {analysisMarkdown && (
+                  <SafeMathMarkdown content={analysisMarkdown} className="min-w-0 max-w-full" />
+                )}
+
+                {/* 启发引导多轮追问区域 */}
+                <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] p-3 sm:p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                      <MessageSquarePlus className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+                      继续追问（保存错题时会自动一并归档）
+                    </span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">
+                      已追问 {followUpMessages.filter((m) => m.role === 'user').length} 轮
+                    </span>
+                  </div>
+
+                  {followUpMessages.length > 0 && (
+                    <div className="mt-3 min-w-0 max-w-full space-y-2.5">
+                      {followUpMessages.map((msg) => (
+                        <div
+                          key={msg.id}
+                          className={`min-w-0 max-w-full overflow-hidden break-words rounded-xl px-3 py-2 text-sm ${
+                            msg.role === 'user'
+                              ? 'ml-4 bg-[var(--accent-primary)] text-[var(--accent-on-primary)] sm:ml-6'
+                              : 'mr-1 border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-primary)] sm:mr-4'
+                          }`}
+                        >
+                          {msg.role === 'user' ? (
+                            <p className="break-words">{msg.content}</p>
+                          ) : (
+                            <SafeMathMarkdown content={msg.content} className="text-sm" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={followUpInput}
+                      onChange={(e) => setFollowUpInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleSendFollowUp();
+                        }
+                      }}
+                      placeholder={
+                        isDemoSession
+                          ? '输入追问或点右侧试试“那用洛必达法则可以做吗？”'
+                          : '哪一步没看懂？继续问我…'
+                      }
+                      className="min-w-0 flex-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={isFollowingUp}
+                      onClick={() => void handleSendFollowUp()}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--accent-primary)] px-3.5 py-2 text-sm font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
+                    >
+                      {isFollowingUp ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Send className="h-4 w-4" />
+                      )}
+                      发送
+                    </button>
+                  </div>
+
+                  {isDemoSession && followUpMessages.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSendFollowUp(DEMO_PROBLEM.demoFollowUpUser)}
+                      className="mt-2 text-xs text-[var(--accent-primary)] underline underline-offset-2 hover:text-[var(--accent-hover)]"
+                    >
+                      一键体验追问：“{DEMO_PROBLEM.demoFollowUpUser}”
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-container)] text-[var(--accent-primary)]">
+                  <Lightbulb className="h-6 w-6" />
+                </div>
+                <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">解析与数学公式会在这里整齐显示</p>
+                <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
+                  上传题目开始分析后，系统会自动安全渲染 LaTeX 数学公式（已过滤不安全原始 HTML），并为你整理好可一键保存的错题档案卡。
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* 错题档案卡片（可编辑 + 一键保存） */}
+          {showCardDraft && (
+            <div className="rounded-2xl border border-[var(--accent-primary)]/25 bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[var(--accent-on-container)]">错题档案卡片（确认后一键存入本地）</h3>
+                <span className="text-[11px] text-[var(--text-secondary)]">保存至 IndexedDB</span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">科目</label>
+                  <input
+                    type="text"
+                    value={cardSubject}
+                    onChange={(e) => setCardSubject(e.target.value)}
+                    placeholder="如 高等数学 / 大学物理"
+                    className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">错因分类（五选一）</label>
+                  <select
+                    value={cardReason}
+                    onChange={(e) => setCardReason(e.target.value as ErrorReason)}
+                    className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+                  >
+                    {ERROR_REASONS.map((reason) => (
+                      <option key={reason} value={reason}>
+                        {reason}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* 知识点标签 */}
+              <div className="mt-3">
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">知识点标签</label>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {cardTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-container)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)]"
+                    >
+                      {tag}
+                      <button
+                        type="button"
+                        onClick={() => setCardTags((prev) => prev.filter((t) => t !== tag))}
+                        aria-label={`移除标签 ${tag}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                  <div className="inline-flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={newTagInput}
+                      onChange={(e) => setNewTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddTag();
+                        }
+                      }}
+                      placeholder="加标签"
+                      className="w-24 rounded-full border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1 text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddTag}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-container)] text-[var(--accent-primary)] hover:bg-[var(--surface-hover-strong)]"
+                      aria-label="添加标签"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* 核心避坑点 */}
+              <div className="mt-3">
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">核心避坑点</label>
+                <textarea
+                  rows={2}
+                  value={cardPitfall}
+                  onChange={(e) => setCardPitfall(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+                />
+              </div>
+
+              {saveNotice && (
+                <div className="mt-3 flex items-center gap-2 rounded-xl bg-[var(--accent-container)] px-3 py-2 text-xs font-medium text-[var(--accent-primary)]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{saveNotice}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleSaveMistake()}
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-on-primary)] transition hover:bg-[var(--accent-hover)]"
+              >
+                <Save className="h-4 w-4" />
+                一键保存到错题库
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,645 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (.dark &);
+
+/*
+ * 字体来源与许可说明：
+ * Google Fonts CSS2 URL: https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap
+ * 开源许可: SIL Open Font License 1.1 (OFL-1.1)
+ * 加载策略: display=swap（等效 font-display: swap），避免弱网或离线时卡白屏。
+ * 中文字体回退链已针对安卓平板（Roboto / Noto Sans SC / Noto Sans TC）、iOS/macOS（PingFang SC / TC）、Windows（Microsoft YaHei / JhengHei）优化。
+ * 不引入任何手写字体包或笔记美化字体。
+ */
+
+:root {
+  /* 浅色主题：清透冷雾白（Material 3 色阶分层） */
+  --surface-base: #ffffff;
+  --surface-alt: #f8fafd;
+  --surface-container: #f0f4f9;
+  --surface-hover: #e9eef6;
+  --surface-hover-strong: #dde3ea;
+  --surface-elevated: #ffffff;
+
+  --accent-primary: #0b57d0;
+  --accent-hover: #0842a0;
+  --accent-on-primary: #ffffff;
+  --accent-container: #d3e3fd;
+  --accent-on-container: #041e49;
+
+  --nav-pill-bg: #c2e7ff;
+  --nav-pill-fg: #001d35;
+
+  --text-primary: #1f1f1f;
+  --text-secondary: #444746;
+  --text-tertiary: #747775;
+
+  --divider: #e0e2e0;
+  --divider-subtle: rgba(31, 31, 31, 0.07);
+  --workbench-bg: #eef2f7;
+
+  /* 柔和语义状态胶囊 */
+  --sem-success-bg: #e6f4ea;
+  --sem-success-fg: #137333;
+  --sem-warn-bg: #fef7e0;
+  --sem-warn-fg: #8a5300;
+  --sem-danger-bg: #fce8e6;
+  --sem-danger-fg: #b3261e;
+  --sem-info-bg: #e8f0fe;
+  --sem-info-fg: #1967d2;
+
+  /* 兼容旧变量别名 */
+  --bg-canvas: var(--surface-base);
+  --bg-card: var(--surface-container);
+  --bg-subtle: var(--surface-hover);
+  --border-soft: var(--divider);
+  --accent-soft: var(--accent-container);
+  --text-main: var(--text-primary);
+  --text-muted: var(--text-secondary);
+  --warn-bg: var(--sem-warn-bg);
+  --warn-border: transparent;
+  --warn-text: var(--sem-warn-fg);
+  --danger-bg: var(--sem-danger-bg);
+  --danger-border: transparent;
+  --danger-text: var(--sem-danger-fg);
+
+  /* 动效曲线（Material 3 Emphasized） */
+  --ease-m3-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-m3-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+
+  /* 原生 WindowInsets 安全区变量（老 WebView 70-78 无 max() 时自动回退到原生注入值） */
+  --native-safe-top: 0px;
+  --native-safe-bottom: 0px;
+  --native-safe-left: 0px;
+  --native-safe-right: 0px;
+  --native-ime-bottom: 0px;
+  --safe-top: var(--native-safe-top, 0px);
+  --safe-bottom: var(--native-safe-bottom, 0px);
+  --safe-left: var(--native-safe-left, 0px);
+  --safe-right: var(--native-safe-right, 0px);
+}
+
+@supports (padding: max(0px, 1px)) {
+  :root {
+    --safe-top: max(env(safe-area-inset-top, 0px), var(--native-safe-top, 0px));
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-safe-bottom, 0px));
+    --safe-left: max(env(safe-area-inset-left, 0px), var(--native-safe-left, 0px));
+    --safe-right: max(env(safe-area-inset-right, 0px), var(--native-safe-right, 0px));
+  }
+}
+
+:root.dark {
+  /* 深色主题：护眼深炭灰（Material 3 色阶分层） */
+  --surface-base: #131314;
+  --surface-alt: #131314;
+  --surface-container: #1e1f20;
+  --surface-hover: #282a2c;
+  --surface-hover-strong: #333537;
+  --surface-elevated: #1e1f20;
+
+  --accent-primary: #a8c7fa;
+  --accent-hover: #c2d9ff;
+  --accent-on-primary: #062e6f;
+  --accent-container: #004a77;
+  --accent-on-container: #c2e7ff;
+
+  --nav-pill-bg: #004a77;
+  --nav-pill-fg: #c2e7ff;
+
+  --text-primary: #e3e3e3;
+  --text-secondary: #c4c7c5;
+  --text-tertiary: #8e918f;
+
+  --divider: rgba(255, 255, 255, 0.1);
+  --divider-subtle: rgba(255, 255, 255, 0.06);
+  --workbench-bg: #18191b;
+
+  /* 深色柔和语义状态胶囊 */
+  --sem-success-bg: #163020;
+  --sem-success-fg: #81c995;
+  --sem-warn-bg: #2e2612;
+  --sem-warn-fg: #fde293;
+  --sem-danger-bg: #3c181a;
+  --sem-danger-fg: #f2b8b5;
+  --sem-info-bg: #0d2b4e;
+  --sem-info-fg: #a8c7fa;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    box-sizing: border-box;
+  }
+
+  html {
+    background-color: var(--surface-base);
+    color: var(--text-primary);
+    font-family:
+      "Google Sans",
+      "PingFang SC",
+      "PingFang TC",
+      "Microsoft YaHei",
+      "Microsoft JhengHei",
+      "Roboto",
+      "Noto Sans SC",
+      "Noto Sans TC",
+      system-ui,
+      -apple-system,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    transition: background-color 220ms var(--ease-m3-enter), color 220ms var(--ease-m3-enter);
+  }
+
+  body {
+    margin: 0;
+    height: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background-color: var(--surface-base);
+    color: var(--text-primary);
+    overflow: hidden;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+/* 克制的 AI 星光渐层（仅用于核心 AI 触发态 / 欢迎语高亮 / 福至心灵星标） */
+.ai-sparkle-text {
+  background: linear-gradient(90deg, #4285f4 0%, #9b72cb 52%, #d96570 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ai-sparkle-bg {
+  background: linear-gradient(120deg, #4285f4 0%, #9b72cb 55%, #d96570 100%);
+}
+
+@keyframes ai-shimmer-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.ai-thinking-bar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9999px;
+  height: 4px;
+  background-color: var(--surface-hover);
+}
+
+.ai-thinking-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #4285f4 0%, #9b72cb 55%, #d96570 100%);
+  animation: ai-shimmer-slide 1.5s var(--ease-m3-enter) infinite;
+  will-change: transform;
+}
+
+/* ==================== 60fps GPU 动效体系（仅驱动 transform 与 opacity） ==================== */
+@keyframes m3-app-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes m3-page-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes m3-page-flat {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes m3-slide-right {
+  from {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes m3-slide-left {
+  from {
+    opacity: 0;
+    transform: translateX(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes m3-modal-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes m3-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes m3-pill-expand {
+  from {
+    opacity: 0.4;
+    transform: scaleX(0.68);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes m3-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 视口锁定根壳：保证移动端/平板底栏永久钉死在屏幕最底端（独立于任何 transform 容器） */
+.folio-viewport-shell {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  overflow: hidden;
+  padding-bottom: var(--native-ime-bottom, 0px);
+  box-sizing: border-box;
+}
+
+/* 横屏 Gemini 风格侧边栏丝滑收起/展开（图标稳固不跳动，文字快速淡出/轻盈淡入） */
+.folio-sidebar-rail {
+  transition: width 260ms var(--ease-m3-enter);
+  will-change: width;
+}
+
+.folio-sidebar-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  will-change: opacity, transform;
+}
+
+.folio-sidebar-label-open {
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 180ms var(--ease-m3-enter) 75ms,
+    transform 180ms var(--ease-m3-enter) 75ms;
+}
+
+.folio-sidebar-label-closed {
+  opacity: 0;
+  transform: translateX(-8px);
+  pointer-events: none;
+  max-width: 0;
+  transition:
+    opacity 95ms var(--ease-m3-exit),
+    transform 95ms var(--ease-m3-exit);
+}
+
+.m3-app-enter {
+  animation: m3-app-fade-up 280ms var(--ease-m3-enter) backwards;
+}
+
+.m3-page-enter {
+  animation: m3-page-rise 260ms var(--ease-m3-enter) backwards;
+}
+
+.m3-page-enter-flat {
+  animation: m3-page-flat 240ms var(--ease-m3-enter) backwards;
+}
+
+.m3-slide-in-right {
+  animation: m3-slide-right 260ms var(--ease-m3-enter) backwards;
+}
+
+.m3-slide-in-left {
+  animation: m3-slide-left 240ms var(--ease-m3-enter) backwards;
+}
+
+.m3-modal-enter {
+  animation: m3-modal-pop 240ms var(--ease-m3-enter) backwards;
+}
+
+.m3-backdrop-enter {
+  animation: m3-backdrop-fade 180ms var(--ease-m3-enter) both;
+}
+
+.m3-pill-pop {
+  animation: m3-pill-expand 220ms var(--ease-m3-enter) both;
+  transform-origin: center;
+}
+
+.m3-card-stagger {
+  animation: m3-card-in 260ms var(--ease-m3-enter) backwards;
+  animation-delay: calc(var(--stagger-i, 0) * 30ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3-app-enter,
+  .m3-page-enter,
+  .m3-page-enter-flat,
+  .m3-slide-in-right,
+  .m3-slide-in-left,
+  .m3-modal-enter,
+  .m3-backdrop-enter,
+  .m3-pill-pop,
+  .m3-card-stagger,
+  .ai-thinking-bar::after,
+  .folio-sidebar-rail,
+  .folio-sidebar-label-open,
+  .folio-sidebar-label-closed {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* 数学公式与 AI 解析 Markdown 舒展排版（浅/深高对比自适应） */
+.math-prose {
+  font-size: 0.96rem;
+  line-height: 1.78;
+  color: var(--text-primary);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.math-prose h1,
+.math-prose h2,
+.math-prose h3,
+.math-prose h4 {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-top: 1.2em;
+  margin-bottom: 0.5em;
+  line-height: 1.4;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.math-prose h1 { font-size: 1.25rem; }
+.math-prose h2 { font-size: 1.12rem; }
+.math-prose h3 { font-size: 1rem; }
+
+.math-prose p {
+  margin: 0.58em 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.math-prose ul,
+.math-prose ol {
+  margin: 0.58em 0;
+  padding-left: 1.4rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.math-prose ul { list-style: disc; }
+.math-prose ol { list-style: decimal; }
+.math-prose li {
+  margin: 0.3em 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.math-prose blockquote {
+  margin: 0.8em 0;
+  padding: 0.55rem 0.95rem;
+  border-left: 3px solid var(--accent-primary);
+  background-color: var(--surface-hover);
+  border-radius: 0 0.75rem 0.75rem 0;
+  color: var(--text-secondary);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.math-prose code {
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
+  padding: 0.12rem 0.4rem;
+  border-radius: 0.375rem;
+  font-size: 0.88em;
+}
+
+.math-prose pre {
+  background-color: #1e1f20;
+  color: #e3e3e3;
+  padding: 0.9rem 1.05rem;
+  border-radius: 1rem;
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 0.8em 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.math-prose pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.math-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  display: block;
+  overflow-x: auto;
+}
+
+.math-prose th,
+.math-prose td {
+  border: 1px solid var(--divider);
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+  font-size: 0.88rem;
+}
+
+.math-prose th {
+  background-color: var(--surface-hover);
+  font-weight: 600;
+}
+
+.math-prose .katex {
+  font-size: 1.02em;
+  color: inherit;
+}
+
+.math-prose .katex-display {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.55rem 0.25rem;
+  margin: 0.65rem 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.math-prose .katex-display > .katex {
+  display: inline-block;
+  max-width: none;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.math-prose :not(.katex-display) > .katex {
+  white-space: normal;
+  max-width: 100%;
+}
+
+.math-prose :not(.katex-display) > .katex .katex-html {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 480px) {
+  .math-prose {
+    font-size: 0.93rem;
+    line-height: 1.72;
+  }
+
+  .math-prose ul,
+  .math-prose ol {
+    padding-left: 1.15rem;
+  }
+
+  .math-prose .katex {
+    font-size: 0.92em;
+  }
+
+  .math-prose .katex-display {
+    padding: 0.45rem 0.15rem;
+  }
+}
+
+/* 独立浅色保护区域（用于速览图导出卡片与文档原稿纸面） */
+.light-paper-island {
+  color-scheme: light;
+  color: #1f1f1f;
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .backdrop-blur-md,
+  .backdrop-blur-xs {
+    background-color: rgba(255, 255, 255, 0.96);
+  }
+
+  .dark .backdrop-blur-md,
+  .dark .backdrop-blur-xs {
+    background-color: rgba(30, 31, 32, 0.96);
+  }
+}
+
+/* Android WebView 70–83（不支持 flex gap）关键导航栏与按钮组间距兜底 */
+.no-flex-gap nav > button + button {
+  margin-top: 4px;
+}
+
+.no-flex-gap .flex > button + button,
+.no-flex-gap .inline-flex > button + button {
+  margin-left: 6px;
+}
+
+.no-flex-gap .flex.flex-col > button + button {
+  margin-left: 0;
+  margin-top: 6px;
+}
+
+/* 细滚动条（随浅/深主题自动切换） */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(116, 119, 117, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(116, 119, 117, 0.55);
+}
+
+:root.dark ::-webkit-scrollbar-thumb {
+  background: rgba(196, 199, 197, 0.25);
+}
+
+:root.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(196, 199, 197, 0.42);
+}

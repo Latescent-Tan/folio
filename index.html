@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#FFFFFF" />
+    <script>
+      (function () {
+        try {
+          var key = 'folio_theme';
+          var raw = localStorage.getItem(key) || localStorage.getItem('studyworkbench_theme');
+          var mode = raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'system';
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.dataset.themeMode = mode;
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          root.style.backgroundColor = isDark ? '#131314' : '#FFFFFF';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#131314' : '#FFFFFF');
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      /* 首帧直出 2.0 秒旗舰开屏层：仅驱动 GPU 合成属性（transform、opacity），严格 overflow: hidden 防滚动条 */
+      #folio-launch-splash {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 99999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background-color: #ffffff;
+        color: #1f1f1f;
+        perspective: 960px;
+        opacity: 1;
+        will-change: opacity;
+        pointer-events: auto;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      html.dark #folio-launch-splash {
+        background-color: #131314;
+        color: #e3e3e3;
+      }
+
+      .folio-splash-stage {
+        position: relative;
+        width: 120px;
+        height: 120px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transform-style: preserve-3d;
+        will-change: transform, opacity;
+      }
+
+      .folio-splash-logo {
+        width: 116px;
+        height: 116px;
+        display: block;
+        transform-origin: center center;
+        will-change: transform, opacity;
+        animation: folio-logo-seq 2000ms linear forwards;
+      }
+
+      .folio-splash-back {
+        transform-origin: 224px 268px;
+        will-change: transform;
+        animation: folio-back-parallax 950ms cubic-bezier(0.2, 0, 0, 1) forwards;
+      }
+
+      .folio-splash-front {
+        transform-origin: 264px 264px;
+        will-change: transform;
+        animation: folio-front-parallax 950ms cubic-bezier(0.2, 0, 0, 1) forwards;
+      }
+
+      .folio-splash-sheen {
+        will-change: transform, opacity;
+        animation: folio-sheen-sweep 880ms cubic-bezier(0.2, 0, 0, 1) 180ms both;
+      }
+
+      .folio-splash-wordmark {
+        position: absolute;
+        top: calc(50% + 76px);
+        left: 50%;
+        font-family: "Google Sans", "PingFang SC", "Microsoft YaHei", "Roboto", system-ui, sans-serif;
+        font-size: 28px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        line-height: 1;
+        transform: translate(-50%, 10px);
+        opacity: 0;
+        will-change: transform, opacity;
+        animation: folio-wordmark-seq 2000ms linear forwards;
+      }
+
+      #folio-launch-splash.folio-splash-fade {
+        animation: folio-bg-dissolve 360ms cubic-bezier(0.2, 0, 0, 1) forwards;
+      }
+
+      #folio-launch-splash.folio-splash-auto {
+        animation: folio-bg-auto 2000ms linear forwards;
+      }
+
+      /* ① 0–950ms (0%–47.5%) 3D 立体彩色旋入 | ② 950–1450ms (47.5%–72.5%) 呼吸定格 | ③ 1450–2000ms (72.5%–100%) 迎面放大穿屏 */
+      @keyframes folio-logo-seq {
+        0% {
+          opacity: 0;
+          transform: rotateY(-26deg) rotateX(12deg) rotateZ(-360deg) scale(0.54);
+          animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+        }
+        47.5% {
+          opacity: 1;
+          transform: rotateY(0deg) rotateX(0deg) rotateZ(0deg) scale(1);
+          animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        60% {
+          opacity: 1;
+          transform: rotateY(0deg) rotateX(0deg) rotateZ(0deg) scale(1.045);
+          animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        72.5% {
+          opacity: 1;
+          transform: rotateY(0deg) rotateX(0deg) rotateZ(0deg) scale(1);
+          animation-timing-function: cubic-bezier(0.32, 0, 0.2, 1);
+        }
+        94% {
+          opacity: 0.22;
+          transform: rotateY(0deg) rotateX(0deg) rotateZ(0deg) scale(10.6);
+          animation-timing-function: linear;
+        }
+        100% {
+          opacity: 0;
+          transform: rotateY(0deg) rotateX(0deg) rotateZ(0deg) scale(12);
+        }
+      }
+
+      @keyframes folio-back-parallax {
+        0% {
+          transform: translate(-36px, -20px) rotate(-13deg) scale(0.95);
+        }
+        100% {
+          transform: translate(0px, 0px) rotate(-5.5deg) scale(1);
+        }
+      }
+
+      @keyframes folio-front-parallax {
+        0% {
+          transform: translate(28px, 20px) scale(0.96);
+        }
+        100% {
+          transform: translate(0px, 0px) scale(1);
+        }
+      }
+
+      @keyframes folio-sheen-sweep {
+        0% {
+          opacity: 0;
+          transform: translateX(-340px);
+        }
+        38% {
+          opacity: 0.92;
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(380px);
+        }
+      }
+
+      /* 920–1220ms 字标轻盈淡入，1400–1540ms (70%–77%) 柔和先淡出防拉大变形 */
+      @keyframes folio-wordmark-seq {
+        0%,
+        45% {
+          opacity: 0;
+          transform: translate(-50%, 10px);
+          animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+        }
+        60% {
+          opacity: 1;
+          transform: translate(-50%, 0px);
+          animation-timing-function: linear;
+        }
+        70% {
+          opacity: 1;
+          transform: translate(-50%, 0px);
+          animation-timing-function: cubic-bezier(0.3, 0, 0.8, 0.15);
+        }
+        77%,
+        100% {
+          opacity: 0;
+          transform: translate(-50%, -4px) scale(0.96);
+        }
+      }
+
+      @keyframes folio-bg-auto {
+        0%,
+        76% {
+          opacity: 1;
+          animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+
+      @keyframes folio-bg-dissolve {
+        from {
+          opacity: 1;
+        }
+        to {
+          opacity: 0;
+        }
+      }
+
+      /* 主界面微妙景深放大承接 */
+      .folio-root-prepare {
+        transform: scale(0.94);
+        opacity: 0;
+        transform-origin: center center;
+        will-change: transform, opacity;
+      }
+
+      .folio-root-enter {
+        animation: folio-root-zoom-in 400ms cubic-bezier(0.2, 0, 0, 1) forwards;
+        transform-origin: center center;
+        will-change: transform, opacity;
+      }
+
+      @keyframes folio-root-zoom-in {
+        from {
+          transform: scale(0.94);
+          opacity: 0;
+        }
+        to {
+          transform: scale(1);
+          opacity: 1;
+        }
+      }
+
+      /* 尊重系统减弱动画偏好：降级为 250ms 柔和淡入淡出 */
+      @media (prefers-reduced-motion: reduce) {
+        .folio-splash-logo,
+        .folio-splash-back,
+        .folio-splash-front,
+        .folio-splash-sheen,
+        .folio-splash-wordmark,
+        .folio-root-enter,
+        #folio-launch-splash.folio-splash-auto {
+          animation: none !important;
+        }
+        .folio-splash-wordmark {
+          opacity: 1;
+          transform: translate(-50%, 0);
+        }
+        .folio-root-prepare {
+          transform: none;
+          opacity: 1;
+        }
+        #folio-launch-splash.folio-splash-fade {
+          animation: folio-bg-dissolve 250ms ease-out forwards !important;
+        }
+      }
+    </style>
+    <meta
+      name="description"
+      content="Folio — 静心批注，触类旁通。本地优先的跨平台学习工作台。"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Folio" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!--
+      Google Sans via Google Fonts CSS2 API:
+      URL: https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap
+      License: SIL Open Font License 1.1 (OFL-1.1, Google Fonts open-source distribution)
+      display=swap ensures font-display: swap so weak networks or offline usage never cause blank text.
+      注：本应用不包含任何手写字体包或手写美化功能。
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <title>Folio</title>
+  </head>
+  <body>
+    <div id="folio-launch-splash" class="folio-splash-auto" aria-hidden="true">
+      <div class="folio-splash-stage">
+        <svg
+          class="folio-splash-logo"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 512 512"
+          shape-rendering="geometricPrecision"
+        >
+          <defs>
+            <!-- 所有 ID 严格以 folio-splash-* 隔离，绝不与全站图标 defs 冲突 -->
+            <linearGradient id="folio-splash-back" x1="70" y1="74" x2="360" y2="430" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#174EA6" />
+              <stop offset="52%" stop-color="#1A73E8" />
+              <stop offset="100%" stop-color="#1E8E3E" />
+            </linearGradient>
+            <linearGradient id="folio-splash-back-rim" x1="76" y1="72" x2="340" y2="396" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.44" />
+              <stop offset="50%" stop-color="#A8C7FA" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="folio-splash-front-base" x1="114" y1="82" x2="414" y2="446" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#4285F4" />
+              <stop offset="52%" stop-color="#34A853" />
+              <stop offset="100%" stop-color="#26926F" />
+            </linearGradient>
+            <radialGradient id="folio-splash-glow-blue" cx="150" cy="138" r="240" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#5C9DFF" stop-opacity="0.95" />
+              <stop offset="48%" stop-color="#4285F4" stop-opacity="0.65" />
+              <stop offset="100%" stop-color="#4285F4" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="folio-splash-glow-coral" cx="352" cy="148" r="210" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#EA4335" stop-opacity="0.92" />
+              <stop offset="45%" stop-color="#F06A5B" stop-opacity="0.42" />
+              <stop offset="100%" stop-color="#EA4335" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="folio-splash-glow-gold" cx="348" cy="272" r="220" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FBBC04" stop-opacity="0.88" />
+              <stop offset="46%" stop-color="#FDD663" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="#FBBC04" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="folio-splash-glow-green" cx="182" cy="404" r="245" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#34A853" stop-opacity="0.95" />
+              <stop offset="52%" stop-color="#48C068" stop-opacity="0.45" />
+              <stop offset="100%" stop-color="#34A853" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="folio-splash-breath" cx="242" cy="306" r="146" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28" />
+              <stop offset="58%" stop-color="#FFFFFF" stop-opacity="0.06" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="folio-splash-sheen-base" x1="114" y1="82" x2="368" y2="338" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+              <stop offset="30%" stop-color="#FFFFFF" stop-opacity="0.1" />
+              <stop offset="56%" stop-color="#FFFFFF" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="folio-splash-sheen-bar" x1="0" y1="0" x2="140" y2="380" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
+              <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.54" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="folio-splash-rim" x1="114" y1="82" x2="414" y2="446" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.64" />
+              <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.22" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.12" />
+            </linearGradient>
+            <linearGradient id="folio-splash-fold-ao" x1="308" y1="158" x2="380" y2="232" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0A1E3D" stop-opacity="0.4" />
+              <stop offset="52%" stop-color="#0A1E3D" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#0A1E3D" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="folio-splash-fold" x1="302" y1="90" x2="404" y2="188" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFF6C4" />
+              <stop offset="44%" stop-color="#FBBC04" />
+              <stop offset="86%" stop-color="#F26D4B" />
+              <stop offset="100%" stop-color="#EA4335" />
+            </linearGradient>
+            <linearGradient id="folio-splash-fold-rim" x1="302" y1="84" x2="408" y2="188" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9" />
+              <stop offset="55%" stop-color="#FFEFA8" stop-opacity="0.58" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.22" />
+            </linearGradient>
+            <clipPath id="folio-splash-clip">
+              <path d="M184 82 C136 82 114 104 114 152 L114 374 C114 422 136 446 184 446 L342 446 C390 446 414 422 414 374 L414 198 C414 185 409 173 400 164 L330 94 C321 86 310 82 298 82 Z" />
+            </clipPath>
+            <filter id="folio-splash-shadow-back" x="-28%" y="-24%" width="158%" height="158%">
+              <feDropShadow dx="-4" dy="14" stdDeviation="16" flood-color="#0B2247" flood-opacity="0.22" />
+            </filter>
+            <filter id="folio-splash-shadow-main" x="-26%" y="-22%" width="154%" height="154%">
+              <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#0F274D" flood-opacity="0.24" />
+            </filter>
+            <filter id="folio-splash-blur-ao" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="11" />
+            </filter>
+          </defs>
+
+          <g class="folio-splash-back" filter="url(#folio-splash-shadow-back)">
+            <path
+              d="M148 92 C104 92 84 112 84 156 L84 366 C84 410 104 432 148 432 L292 432 C336 432 356 410 356 366 L356 156 C356 112 336 92 292 92 Z"
+              fill="url(#folio-splash-back)"
+            />
+            <path
+              d="M148 94 C106 94 86 113 86 156 L86 366 C86 408 106 430 148 430 L292 430 C334 430 354 408 354 366 L354 156 C354 113 334 94 292 94 Z"
+              fill="none"
+              stroke="url(#folio-splash-back-rim)"
+              stroke-width="3"
+            />
+          </g>
+
+          <g class="folio-splash-front" filter="url(#folio-splash-shadow-main)">
+            <g clip-path="url(#folio-splash-clip)">
+              <path
+                d="M184 82 C136 82 114 104 114 152 L114 374 C114 422 136 446 184 446 L342 446 C390 446 414 422 414 374 L414 198 C414 185 409 173 400 164 L330 94 C321 86 310 82 298 82 Z"
+                fill="url(#folio-splash-front-base)"
+              />
+              <rect x="114" y="82" width="300" height="364" fill="url(#folio-splash-glow-blue)" />
+              <rect x="114" y="82" width="300" height="364" fill="url(#folio-splash-glow-coral)" />
+              <rect x="114" y="82" width="300" height="364" fill="url(#folio-splash-glow-gold)" />
+              <rect x="114" y="82" width="300" height="364" fill="url(#folio-splash-glow-green)" />
+              <rect x="114" y="82" width="300" height="364" fill="url(#folio-splash-breath)" />
+              <path d="M114 82 H324 L414 174 V268 L114 398 Z" fill="url(#folio-splash-sheen-base)" />
+              <rect
+                class="folio-splash-sheen"
+                x="180"
+                y="40"
+                width="142"
+                height="450"
+                fill="url(#folio-splash-sheen-bar)"
+                transform="rotate(20 250 265)"
+              />
+              <path
+                d="M296 86 L414 202 L414 246 C380 232 346 218 320 198 C294 178 286 148 284 106 Z"
+                fill="url(#folio-splash-fold-ao)"
+                filter="url(#folio-splash-blur-ao)"
+              />
+            </g>
+            <path
+              d="M184 82 C136 82 114 104 114 152 L114 374 C114 422 136 446 184 446 L342 446 C390 446 414 422 414 374 L414 198 C414 185 409 173 400 164 L330 94 C321 86 310 82 298 82 Z"
+              fill="none"
+              stroke="url(#folio-splash-rim)"
+              stroke-width="3.2"
+            />
+            <path
+              d="M300 82 C311 82 321 86 329 94 L400 165 C408 173 414 184 414 195 C402 183 386 179 368 179 L340 179 C316 179 304 166 304 142 L304 116 C304 101 302 91 300 82 Z"
+              fill="url(#folio-splash-fold)"
+            />
+            <path
+              d="M300 82 C311 82 321 86 329 94 L400 165 C408 173 414 184 414 195 C402 183 386 179 368 179 L340 179 C316 179 304 166 304 142 L304 116 C304 101 302 91 300 82 Z"
+              fill="none"
+              stroke="url(#folio-splash-fold-rim)"
+              stroke-width="3"
+              stroke-linejoin="round"
+            />
+          </g>
+        </svg>
+      </div>
+      <div class="folio-splash-wordmark">Folio</div>
+    </div>
+
+    <div id="root" class="folio-root-prepare"></div>
+
+    <script>
+      (function () {
+        if (window.__FOLIO_SPLASH_DONE__) return;
+        var splash = document.getElementById('folio-launch-splash');
+        var rootEl = document.getElementById('root');
+        var reduced = false;
+        try {
+          reduced =
+            window.matchMedia &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        } catch (e) {}
+
+        var appReady = false;
+        var animDone = false;
+        var rootEntered = false;
+        var hidden = false;
+        var fallbackTimer = null;
+
+        function clearRootPrep() {
+          if (!rootEl) return;
+          rootEl.classList.remove('folio-root-prepare');
+          rootEl.classList.remove('folio-root-enter');
+          rootEl.style.transform = '';
+          rootEl.style.opacity = '';
+        }
+
+        function triggerRootEnter() {
+          if (rootEntered || !rootEl) return;
+          rootEntered = true;
+          rootEl.classList.remove('folio-root-prepare');
+          if (!reduced) {
+            rootEl.classList.add('folio-root-enter');
+            window.setTimeout(clearRootPrep, 460);
+          } else {
+            clearRootPrep();
+          }
+        }
+
+        function destroySplash() {
+          if (hidden) return;
+          hidden = true;
+          window.__FOLIO_SPLASH_DONE__ = true;
+          if (fallbackTimer) {
+            window.clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+          }
+          if (splash && splash.parentNode) {
+            splash.parentNode.removeChild(splash);
+          }
+        }
+
+        function finishIfReady() {
+          if (hidden) return;
+          if (appReady && animDone) {
+            triggerRootEnter();
+            destroySplash();
+          }
+        }
+
+        window.__hideFolioSplash = function (immediate) {
+          if (hidden) return;
+          triggerRootEnter();
+          if (immediate || !splash) {
+            destroySplash();
+            return;
+          }
+          splash.classList.remove('folio-splash-auto');
+          splash.classList.add('folio-splash-fade');
+          window.setTimeout(destroySplash, reduced ? 270 : 380);
+        };
+
+        window.__signalFolioAppReady = function () {
+          appReady = true;
+          finishIfReady();
+        };
+
+        // 纯 ES5（仅 var 与普通 function）WebView 版本探测 + 启动期报错友好引导面板
+        function detectChromeMajor() {
+          var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+          var m = ua.match(/Chrome\/(\d+)/i);
+          return m ? parseInt(m[1], 10) : 0;
+        }
+
+        function copyTextFallback(text, onDone) {
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              navigator.clipboard.writeText(text).then(onDone, function () {
+                legacyExecCopy(text, onDone);
+              });
+              return;
+            }
+          } catch (e) {}
+          legacyExecCopy(text, onDone);
+        }
+
+        function legacyExecCopy(text, onDone) {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (onDone) onDone();
+          } catch (e) {}
+        }
+
+        var chromeMajor = detectChromeMajor();
+        var rootDoc = document.documentElement;
+        if (chromeMajor > 0 && chromeMajor < 84 && rootDoc && rootDoc.className.indexOf('no-flex-gap') === -1) {
+          rootDoc.className += (rootDoc.className ? ' ' : '') + 'no-flex-gap';
+        }
+
+        var fallbackCardShown = false;
+        function showLegacyDiagnosticCard(titleZh, titleEn, errorText, allowContinue) {
+          if (fallbackCardShown) return;
+          fallbackCardShown = true;
+          window.__hideFolioSplash(true);
+          var isDarkNow = rootDoc && rootDoc.className.indexOf('dark') !== -1;
+          var bg = isDarkNow ? '#131314' : '#FFFFFF';
+          var cardBg = isDarkNow ? '#1E1F20' : '#F0F4F9';
+          var fg = isDarkNow ? '#E3E3E3' : '#1F1F1F';
+          var sub = isDarkNow ? '#C4C7C5' : '#444746';
+          var accent = isDarkNow ? '#A8C7FA' : '#0B57D0';
+          var accentFg = isDarkNow ? '#062E6F' : '#FFFFFF';
+          var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : 'Unknown';
+          var verLabel = chromeMajor > 0 ? ('WebView / Chrome ' + chromeMajor) : 'Unknown WebView';
+          var diagReport = 'Folio Diagnostic\n' + verLabel + '\nError: ' + (errorText || 'N/A') + '\nUA: ' + ua;
+
+          var wrap = document.createElement('div');
+          wrap.id = 'folio-legacy-fallback';
+          wrap.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;background:' + bg + ';color:' + fg + ';font-family:sans-serif;overflow:auto;';
+
+          var box = document.createElement('div');
+          box.style.cssText = 'width:100%;max-width:420px;border-radius:24px;padding:24px;background:' + cardBg + ';box-sizing:border-box;';
+
+          var h = document.createElement('h1');
+          h.style.cssText = 'margin:0;font-size:17px;line-height:1.4;font-weight:600;';
+          h.textContent = titleZh + ' / ' + titleEn;
+          box.appendChild(h);
+
+          var p = document.createElement('p');
+          p.style.cssText = 'margin:10px 0 0;font-size:13px;line-height:1.6;color:' + sub + ';';
+          p.textContent = '请到应用商店更新 Android System WebView 后重启打开。 / Please update Android System WebView from your app store and reopen Folio.';
+          box.appendChild(p);
+
+          var info = document.createElement('div');
+          info.style.cssText = 'margin:14px 0 0;padding:12px;border-radius:14px;background:' + bg + ';font-family:monospace;font-size:11px;line-height:1.5;word-break:break-all;color:' + fg + ';';
+          info.textContent = verLabel + '\n' + (errorText ? ('Error: ' + errorText) : 'WebView version is below 70.');
+          box.appendChild(info);
+
+          var row = document.createElement('div');
+          row.style.cssText = 'margin-top:16px;';
+
+          var copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.textContent = '一键复制诊断信息 / Copy Diagnostics';
+          copyBtn.style.cssText = 'width:100%;padding:11px 16px;border:none;border-radius:999px;background:' + accent + ';color:' + accentFg + ';font-size:13px;font-weight:600;cursor:pointer;';
+          copyBtn.onclick = function () {
+            copyTextFallback(diagReport, function () {
+              copyBtn.textContent = '已复制 / Copied';
+            });
+          };
+          row.appendChild(copyBtn);
+
+          var reloadBtn = document.createElement('button');
+          reloadBtn.type = 'button';
+          reloadBtn.textContent = '重新加载 / Reload';
+          reloadBtn.style.cssText = 'width:100%;margin-top:8px;padding:10px 16px;border:none;border-radius:999px;background:' + bg + ';color:' + fg + ';font-size:13px;font-weight:500;cursor:pointer;';
+          reloadBtn.onclick = function () {
+            window.location.reload();
+          };
+          row.appendChild(reloadBtn);
+
+          if (allowContinue) {
+            var contBtn = document.createElement('button');
+            contBtn.type = 'button';
+            contBtn.textContent = '仍尝试继续打开 / Try Anyway';
+            contBtn.style.cssText = 'width:100%;margin-top:8px;padding:8px 16px;border:none;border-radius:999px;background:transparent;color:' + sub + ';font-size:12px;cursor:pointer;';
+            contBtn.onclick = function () {
+              if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+              fallbackCardShown = false;
+            };
+            row.appendChild(contBtn);
+          }
+
+          box.appendChild(row);
+          wrap.appendChild(box);
+          document.body.appendChild(wrap);
+        }
+
+        // 报错兜底：老内核异常时立刻让出屏幕给中文/英文诊断卡片
+        window.addEventListener('error', function (ev) {
+          var msg = (ev && (ev.message || (ev.error && ev.error.message))) || 'Script error';
+          if (!appReady) {
+            showLegacyDiagnosticCard('页面启动遇到兼容性问题', 'Startup Compatibility Issue', String(msg), false);
+          } else {
+            window.__hideFolioSplash(true);
+          }
+        });
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (!appReady) {
+            var reason = ev && ev.reason;
+            var msg = (reason && (reason.message || String(reason))) || 'Unhandled promise rejection';
+            showLegacyDiagnosticCard('页面初始化失败', 'Initialization Failed', String(msg), false);
+          }
+        });
+
+        // 超低版本内核（WebView < 70）启动主动提示
+        if (chromeMajor > 0 && chromeMajor < 70) {
+          showLegacyDiagnosticCard('当前系统浏览器内核过旧', 'WebView Version Too Old', 'Detected ' + 'Chrome/' + chromeMajor + ' (requires 70+).', true);
+        }
+
+        if (reduced) {
+          animDone = true;
+          window.setTimeout(function () {
+            window.__hideFolioSplash(false);
+          }, 260);
+        } else {
+          // 约 1540ms 穿屏阶段开始让主界面景深放大承接，2020ms 后销毁开屏层
+          window.setTimeout(triggerRootEnter, 1540);
+          window.setTimeout(function () {
+            animDone = true;
+            finishIfReady();
+          }, 2020);
+        }
+
+        // 3.0 秒硬兜底超时，防止任何弱网或未知异常卡在开屏层
+        fallbackTimer = window.setTimeout(function () {
+          window.__hideFolioSplash(false);
+        }, 3000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
