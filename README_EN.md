@@ -6,7 +6,13 @@
 
 Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Storage) cross-platform paperless study and annotation workspace. It brings together AI problem solving, multi-format document ink annotation, voice notes with editable overview cards, cross-note insights, and pluggable cloud sync.
 
-> **License**: [MIT License](./LICENSE) · **Platforms**: Web / Android (Capacitor 7 + OkHttp 4, compatible with Android System WebView 70+)
+<p>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | Android" />
+  <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-6E56CF?style=flat-square" alt="Built with: Antigravity & Gemini" />
+</p>
+
+> **Platforms**: Web / Android (Capacitor 7 + OkHttp 4, compatible with Android System WebView 70+)
 
 ---
 
@@ -150,6 +156,18 @@ Released under the [MIT License](./LICENSE). See [OPEN_SOURCE_LICENSES.md](./OPE
 - UI & Build: React 18, Vite 6, TypeScript, Tailwind CSS v4
 - Runtime & Networking: Capacitor 7, OkHttp 4
 - Storage & Rendering: Dexie, pdfjs-dist, pdf-lib, perfect-freehand, KaTeX, ExcelJS, docx-preview, pptx-preview, foliate-js, jszip, DOMPurify, html-to-image
+
+---
+
+## Contributors & AI Collaboration
+
+Folio is an open-source study tool conceived and directed by an individual developer and deeply built with AI-assisted coding. Feedback, issues, and contributions from fellow tinkerers are warmly welcome.
+
+| Role | Responsibilities |
+| :--- | :--- |
+| **[@Latescent-Tan](https://github.com/Latescent-Tan)**<br /><sub>Creator & Product Lead</sub> | Product vision and requirements definition, Material 3 visual and UX direction, end-to-end real-device testing on phones and tablets, pinpointing core UX bugs (triangle recognition, precise eraser deformation, gesture/3-button navigation adaptation, legacy WebView compatibility, etc.), and release sign-off. |
+| **Antigravity**<br /><sub>AI Coding & Engineering</sub> | Full-stack implementation, low-level ink rendering and geometric algorithms, automated testing, APK build packaging, and repository documentation. |
+| **Gemini**<br /><sub>AI Architecture & Technical Advisor</sub> | Product architecture advice, interaction and copy refinement, root-cause debugging analysis, and open-source release planning. |
 
 ---
 

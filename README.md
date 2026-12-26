@@ -6,7 +6,13 @@
 
 Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与自带云盘（BYOS）的跨平台无纸化学习与批注工作台，覆盖拍题答疑、多格式文档手写批注、语音笔记与信息速览图、跨笔记洞察以及多端云同步。
 
-> **开源许可**：[MIT License](./LICENSE) · **支持平台**：Web / Android（Capacitor 7 + OkHttp 4，兼容 Android System WebView 70+）
+<p>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | Android" />
+  <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-6E56CF?style=flat-square" alt="Built with: Antigravity & Gemini" />
+</p>
+
+> **支持平台**：Web / Android（Capacitor 7 + OkHttp 4，兼容 Android System WebView 70+）
 
 ---
 
@@ -150,6 +156,18 @@ cd android
 - 前端框架与构建：React 18、Vite 6、TypeScript、Tailwind CSS v4
 - 跨端与网络：Capacitor 7、OkHttp 4
 - 存储与渲染：Dexie、pdfjs-dist、pdf-lib、perfect-freehand、KaTeX、ExcelJS、docx-preview、pptx-preview、foliate-js、jszip、DOMPurify、html-to-image
+
+---
+
+## 贡献者与 AI 协作声明
+
+本项目为个人主导设计并深度由 AI 辅助编码完成的开源学习工具，欢迎同样热爱折腾的朋友体验、提 Issue 或参与共建。
+
+| 角色 | 协作分工 |
+| :--- | :--- |
+| **[@Latescent-Tan](https://github.com/Latescent-Tan)**<br /><sub>项目发起与产品负责人</sub> | 产品理念与需求定义、Material 3 视觉与交互把关、手机与平板真机全链路测试、核心体验缺陷定位（如三角形识别、精准橡皮形变、手势/三按键适配与老 WebView 兼容等）与迭代验收。 |
+| **Antigravity**<br /><sub>AI 编码与工程实现</sub> | 全栈应用代码编写、底层手写渲染与几何算法实现、自动化测试、APK 打包构建及仓库文档整理。 |
+| **Gemini**<br /><sub>AI 产品架构与技术顾问</sub> | 产品架构设计建议、交互与文案打磨、疑难问题根因分析与开源发布规划。 |
 
 ---
 
