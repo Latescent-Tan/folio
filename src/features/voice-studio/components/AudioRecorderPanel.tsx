@@ -13,6 +13,7 @@ import {
   SUPPORTED_AUDIO_ACCEPT,
   normalizeAudioFileName,
 } from '../../../services/ai/transcribe';
+import { useI18n } from '../../../i18n';
 
 export interface SelectedAudioItem {
   blob: Blob;
@@ -39,6 +40,7 @@ export function AudioRecorderPanel({
   onAudioReady,
   disabled = false,
 }: AudioRecorderPanelProps) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<'import' | 'record'>('import');
   const [dragActive, setDragActive] = useState(false);
   const [recordState, setRecordState] = useState<'idle' | 'recording' | 'paused'>('idle');
@@ -124,13 +126,14 @@ export function AudioRecorderPanel({
     const tips: string[] = [];
     if (sizeMB > MAX_RECOMMENDED_AUDIO_MB) {
       tips.push(
-        `当前音频约 ${sizeMB.toFixed(1)} MB，超过常见接口 ${MAX_RECOMMENDED_AUDIO_MB} MB 建议上限，如上传报错建议先分段裁剪或压缩。`,
+        t('voice.sizeWarn', {
+          size: sizeMB.toFixed(1),
+          mb: MAX_RECOMMENDED_AUDIO_MB,
+        }),
       );
     }
     if (file.name.toLowerCase().endsWith('.aac')) {
-      tips.push(
-        '提示：部分转写服务商对裸 .aac 兼容性较弱，若转写失败建议转为 .m4a / .mp3 / .wav。',
-      );
+      tips.push(t('voice.aacWarn'));
     }
     if (tips.length > 0) setSizeTip(tips.join(' '));
 
@@ -162,9 +165,7 @@ export function AudioRecorderPanel({
   const startRecording = async () => {
     setRecError('');
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setRecError(
-        '当前浏览器不支持网页实时录音，请改用「导入本地录音」上传手机/系统录音机录好的音频。',
-      );
+      setRecError(t('voice.unsupportedRec'));
       return;
     }
 
@@ -224,7 +225,10 @@ export function AudioRecorderPanel({
         if (cancelledRef.current || rawChunks.length === 0) return;
         const blob = new Blob(rawChunks, { type: finalMime });
         const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, '');
-        const fileName = normalizeAudioFileName(`课堂录音-${stamp}`, finalMime);
+        const fileName = normalizeAudioFileName(
+          `${t('voice.recordedFilePrefix')}-${stamp}`,
+          finalMime,
+        );
         onAudioReady({
           blob,
           fileName,
@@ -247,8 +251,8 @@ export function AudioRecorderPanel({
       const msg = err instanceof Error ? err.message : '';
       setRecError(
         /denied|permission|NotAllowed/i.test(msg)
-          ? '麦克风权限未授权。请在浏览器地址栏允许麦克风访问，或直接改用「导入本地录音」。'
-          : `无法启动录音：${msg || '未检测到可用麦克风'}。建议改用系统录音机录完再导入。`,
+          ? t('voice.micDenied')
+          : t('voice.micFail', { msg: msg || t('voice.micNotFound') }),
       );
     }
   };
@@ -299,7 +303,7 @@ export function AudioRecorderPanel({
             }`}
           >
             <Upload className="h-3.5 w-3.5" />
-            导入本地录音
+            {t('voice.tabImport')}
           </button>
           <button
             type="button"
@@ -311,12 +315,12 @@ export function AudioRecorderPanel({
             }`}
           >
             <Mic className="h-3.5 w-3.5" />
-            基础实时录音
+            {t('voice.tabRecord')}
           </button>
         </div>
 
         <span className="text-[11px] text-[var(--text-tertiary)]">
-          支持 mp3 / m4a / wav / ogg / webm / flac / aac
+          {t('voice.supportedFormats')}
         </span>
       </div>
 
@@ -324,7 +328,9 @@ export function AudioRecorderPanel({
       <div className="flex items-start gap-2 rounded-xl border border-[var(--sem-warn-fg)]/25 bg-[var(--sem-warn-bg)] px-3 py-2 text-[11px] leading-relaxed text-[var(--sem-warn-fg)]">
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          平板/手机网页端切后台或锁屏可能中断长录音，<strong>重要课程建议先用系统录音机录完再点「导入本地录音」更稳妥</strong>。
+          {t('voice.lockWarningPrefix')}
+          <strong>{t('voice.lockWarningBold')}</strong>
+          {t('voice.lockWarningSuffix')}
         </span>
       </div>
 
@@ -360,10 +366,10 @@ export function AudioRecorderPanel({
           />
           <Upload className="h-7 w-7 text-[var(--accent-primary)]" />
           <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">
-            点击或拖拽本地课堂录音到这里
+            {t('voice.dropTitle')}
           </p>
           <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
-            建议单文件 ≤ {MAX_RECOMMENDED_AUDIO_MB} MB；音频仅在本地读取并直发你自配的转写接口
+            {t('voice.dropHint', { mb: MAX_RECOMMENDED_AUDIO_MB })}
           </p>
           <button
             type="button"
@@ -371,7 +377,7 @@ export function AudioRecorderPanel({
             onClick={() => fileInputRef.current?.click()}
             className="mt-3 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
-            选择音频文件
+            {t('voice.pickAudio')}
           </button>
         </div>
       ) : (
@@ -394,7 +400,7 @@ export function AudioRecorderPanel({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-5 py-2 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
               >
                 <Mic className="h-4 w-4" />
-                开始录音
+                {t('voice.recStart')}
               </button>
             ) : (
               <>
@@ -406,12 +412,12 @@ export function AudioRecorderPanel({
                   {recordState === 'paused' ? (
                     <>
                       <Play className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                      继续
+                      {t('voice.recResume')}
                     </>
                   ) : (
                     <>
                       <Pause className="h-3.5 w-3.5 text-[var(--sem-warn-fg)]" />
-                      暂停
+                      {t('voice.recPause')}
                     </>
                   )}
                 </button>
@@ -421,7 +427,7 @@ export function AudioRecorderPanel({
                   className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)]"
                 >
                   <Square className="h-3.5 w-3.5" />
-                  结束并使用录音
+                  {t('voice.recStopUse')}
                 </button>
                 <button
                   type="button"
@@ -429,14 +435,14 @@ export function AudioRecorderPanel({
                   className="inline-flex items-center gap-1 rounded-xl border border-[var(--sem-danger-fg)]/25 bg-[var(--surface-container)] px-3 py-2 text-xs text-[var(--sem-danger-fg)]"
                 >
                   <X className="h-3.5 w-3.5" />
-                  取消
+                  {t('common.cancel')}
                 </button>
               </>
             )}
           </div>
           {recordState !== 'idle' && (
             <p className="text-[11px] text-[var(--text-secondary)]">
-              {recordState === 'paused' ? '已暂停录音' : '正在录音中… 结束后会自动释放麦克风'}
+              {recordState === 'paused' ? t('voice.recPaused') : t('voice.recActive')}
             </p>
           )}
         </div>

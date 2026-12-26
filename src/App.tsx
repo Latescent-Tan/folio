@@ -21,7 +21,6 @@ import {
   supportsActiveBalanceQuery,
 } from './services/ai/balance';
 import type { ClassifiedAiError } from './services/ai/errorGuard';
-import { SLOT_METADATA } from './services/ai/presets';
 import {
   BalanceWarningBanner,
   type BalanceBannerItem,
@@ -80,6 +79,13 @@ const MORE_NAV_ITEM: NavItem = {
   labelKey: 'nav.more',
   shortLabelKey: 'nav.more.short',
   icon: LayoutGrid,
+};
+
+const SLOT_TITLE_KEYS: Record<SlotId, TranslationKey> = {
+  vision: 'settings.slot.vision.title',
+  review: 'settings.slot.review.title',
+  transcribe: 'settings.slot.transcribe.title',
+  fallback: 'settings.slot.fallback.title',
 };
 
 const ALL_BOTTOM_NAV_ITEMS: NavItem[] = [...CORE_NAV_ITEMS, MORE_NAV_ITEM];
@@ -269,14 +275,17 @@ export function App() {
     const compute = async () => {
       const next: BalanceBannerItem[] = [];
       for (const cfg of slotConfigs) {
-        const title = SLOT_METADATA[cfg.slotId]?.title ?? cfg.slotId;
+        const title = SLOT_TITLE_KEYS[cfg.slotId] ? t(SLOT_TITLE_KEYS[cfg.slotId]) : cfg.slotId;
         if (supportsActiveBalanceQuery(cfg.presetId)) {
           if (cfg.lastKnownBalance && cfg.lastKnownBalance.amount < cfg.lowBalanceThreshold) {
             next.push({
               id: `real-low-${cfg.slotId}`,
               tier: 'active_low',
               slotTitle: title,
-              text: `可用余额 ${formatCurrency(cfg.lastKnownBalance.amount, cfg.lastKnownBalance.currency)}，已低于提醒线 ${formatCurrency(cfg.lowBalanceThreshold, cfg.lastKnownBalance.currency)}。`,
+              text: t('common.bannerActiveLow', {
+                balance: formatCurrency(cfg.lastKnownBalance.amount, cfg.lastKnownBalance.currency),
+                threshold: formatCurrency(cfg.lowBalanceThreshold, cfg.lastKnownBalance.currency),
+              }),
             });
           }
         } else {
@@ -287,7 +296,11 @@ export function App() {
               id: `real-80-${cfg.slotId}`,
               tier: 'estimate_80',
               slotTitle: title,
-              text: `本周期估算已用 ${formatCurrency(summary.spent, summary.currency)} / 预算 ${formatCurrency(summary.budgetLimit, summary.currency)}（${pct}%）。`,
+              text: t('common.bannerEstimate80', {
+                spent: formatCurrency(summary.spent, summary.currency),
+                limit: formatCurrency(summary.budgetLimit, summary.currency),
+                pct,
+              }),
             });
           }
         }
@@ -298,7 +311,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [slotConfigs, usageRefreshTick]);
+  }, [slotConfigs, usageRefreshTick, t]);
 
   const combinedBanners = [...realBanners, ...simulatedBanners];
 

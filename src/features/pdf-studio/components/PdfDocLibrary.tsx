@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FilePenLine,
   FilePlus2,
@@ -20,15 +20,17 @@ import {
   FORMAT_FILTER_OPTIONS,
   SUPPORTED_DOCUMENT_ACCEPT,
   getFormatBadgeClass,
-  getFormatLabel,
 } from '../services/documentRegistry';
-import {
-  PAPER_TEMPLATE_OPTIONS,
-  getPaperTemplateLabel,
-} from '../services/notebookGenerator';
+import { PAPER_TEMPLATE_OPTIONS } from '../services/notebookGenerator';
 import { PageHero } from '../../../components/PageHero';
 import { useViewportLayout } from '../../../hooks/useViewportLayout';
-import { formatLocaleDate, useI18n, type TranslationKey } from '../../../i18n';
+import {
+  LOCALE_DICTIONARIES,
+  SUPPORTED_LOCALES,
+  formatLocaleDate,
+  useI18n,
+  type TranslationKey,
+} from '../../../i18n';
 
 const FORMAT_KEY_MAP: Record<'all' | DocumentFormatCategory, TranslationKey> = {
   all: 'pdf.format.all',
@@ -87,9 +89,20 @@ export function PdfDocLibrary({
   // 新建空白纸张模板笔记本弹窗
   const [notebookModalOpen, setNotebookModalOpen] = useState(false);
   const [nbTitle, setNbTitle] = useState('');
-  const [nbSubject, setNbSubject] = useState('高等数学');
+  const [nbSubject, setNbSubject] = useState(() => t('common.defaultMath'));
   const [nbTemplate, setNbTemplate] = useState<PaperTemplateType>('cornell');
   const [nbPages, setNbPages] = useState(2);
+
+  useEffect(() => {
+    setNbSubject((prev) => {
+      for (const loc of SUPPORTED_LOCALES) {
+        if (prev === LOCALE_DICTIONARIES[loc.code]['common.defaultMath']) {
+          return t('common.defaultMath');
+        }
+      }
+      return prev;
+    });
+  }, [locale, t]);
 
   // 统一书架筛选与排序
   const [keyword, setKeyword] = useState('');
@@ -102,9 +115,9 @@ export function PdfDocLibrary({
 
   const allSubjects = useMemo(() => {
     const set = new Set<string>();
-    for (const d of documents) set.add(d.subject || '未分类');
+    for (const d of documents) set.add(d.subject || t('common.uncategorized'));
     return ['all', ...Array.from(set)];
-  }, [documents]);
+  }, [documents, t]);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -121,7 +134,7 @@ export function PdfDocLibrary({
     const list = documents.filter((d) => {
       const docType = d.docType ?? 'pdf';
       if (formatFilter !== 'all' && docType !== formatFilter) return false;
-      const subj = d.subject || '未分类';
+      const subj = d.subject || t('common.uncategorized');
       if (subjectFilter !== 'all' && subj !== subjectFilter) return false;
       const tags = d.tags ?? [];
       if (tagFilter !== 'all' && !tags.includes(tagFilter)) return false;

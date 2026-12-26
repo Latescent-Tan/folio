@@ -28,6 +28,7 @@ import { APP_BUILD_INFO, CORE_OPEN_SOURCE_LICENSES } from '../../config/appInfo'
 import {
   APP_AUTHOR_META,
   getAuthorAffiliation,
+  getAuthorName,
   getGithubProfileUrl,
   getGithubRepoUrl,
   openExternalUrl,
@@ -534,7 +535,7 @@ export function MorePage({
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-2">
                 <dt className="shrink-0 text-[var(--text-secondary)]">{t('more.authorNameLabel')}</dt>
                 <dd className="min-w-0 break-words text-right font-semibold text-[var(--text-primary)]">
-                  {APP_AUTHOR_META.authorName}
+                  {getAuthorName(locale)}
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-2">

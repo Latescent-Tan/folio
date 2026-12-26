@@ -8,6 +8,12 @@ import {
   OverviewCardModal,
   type OverviewCardSource,
 } from '../overview-card/components/OverviewCardModal';
+import {
+  LOCALE_DICTIONARIES,
+  SUPPORTED_LOCALES,
+  formatLocaleDate,
+  useI18n,
+} from '../../i18n';
 
 export function filterStudyNotes(
   notes: StudyNote[],
@@ -41,9 +47,21 @@ export function NotesTabPanel({
   onAiError,
   onChanged,
 }: NotesTabPanelProps) {
+  const { t, locale } = useI18n();
   const [title, setTitle] = useState('');
-  const [subject, setSubject] = useState('通用');
+  const [subject, setSubject] = useState(() => t('common.general'));
   const [content, setContent] = useState('');
+
+  useEffect(() => {
+    setSubject((prev) => {
+      for (const loc of SUPPORTED_LOCALES) {
+        if (prev === LOCALE_DICTIONARIES[loc.code]['common.general']) {
+          return t('common.general');
+        }
+      }
+      return prev;
+    });
+  }, [locale, t]);
 
   const [keyword, setKeyword] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('ALL');
@@ -64,8 +82,8 @@ export function NotesTabPanel({
   }, [highlightNoteUuid]);
 
   const allSubjects = useMemo(
-    () => [...new Set(notes.map((n) => n.subject || '通用'))],
-    [notes],
+    () => [...new Set(notes.map((n) => n.subject || t('common.general')))],
+    [notes, t],
   );
 
   const filteredNotes = useMemo(
@@ -78,8 +96,8 @@ export function NotesTabPanel({
     const now = Date.now();
     await db.notes.add({
       uuid: createUuid(),
-      title: title.trim() || '未命名学习笔记',
-      subject: subject.trim() || '通用',
+      title: title.trim() || t('notes.defaultTitle'),
+      subject: subject.trim() || t('common.general'),
       tags: [],
       contentMarkdown: content.trim(),
       createdAt: now,
@@ -96,20 +114,20 @@ export function NotesTabPanel({
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">快速新建学习笔记（支持数学公式）</h3>
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t('notes.quickTitle')}</h3>
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="笔记标题，如 线代矩阵相似条件"
+            placeholder={t('notes.titlePlaceholder')}
             className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none sm:col-span-2"
           />
           <input
             type="text"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            placeholder="科目"
+            placeholder={t('snap.subjectLabel')}
             className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
           />
         </div>
@@ -117,7 +135,7 @@ export function NotesTabPanel({
           rows={3}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder="记录公式、要点或心得（可用 $...$ / $$...$$ 写数学公式）…"
+          placeholder={t('notes.contentPlaceholder')}
           className="mt-2.5 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-sm focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
         />
         <div className="mt-2.5 flex justify-end">
@@ -127,7 +145,7 @@ export function NotesTabPanel({
             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)]"
           >
             <Plus className="h-3.5 w-3.5" />
-            保存到笔记库
+            {t('notes.saveBtn')}
           </button>
         </div>
       </div>
@@ -141,7 +159,7 @@ export function NotesTabPanel({
               type="text"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              placeholder="搜索笔记标题、正文或标签…"
+              placeholder={t('notes.searchPlaceholder')}
               className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] py-1.5 pl-8 pr-3 text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
             />
           </div>
@@ -150,7 +168,7 @@ export function NotesTabPanel({
             onChange={(e) => setSubjectFilter(e.target.value)}
             className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs"
           >
-            <option value="ALL">全部科目</option>
+            <option value="ALL">{t('vault.allSubjects')}</option>
             {allSubjects.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -162,9 +180,9 @@ export function NotesTabPanel({
             onChange={(e) => setSourceFilter(e.target.value as 'all' | 'voice' | 'manual')}
             className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs"
           >
-            <option value="all">全部来源</option>
-            <option value="voice">语音听课笔记</option>
-            <option value="manual">手动记录</option>
+            <option value="all">{t('notes.sourceAll')}</option>
+            <option value="voice">{t('notes.sourceVoice')}</option>
+            <option value="manual">{t('notes.sourceManual')}</option>
           </select>
         </div>
       )}
@@ -173,7 +191,7 @@ export function NotesTabPanel({
         <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] py-12 text-center text-sm text-[var(--text-secondary)]">
           <BookOpen className="mx-auto h-8 w-8 text-[var(--text-tertiary)]" />
           <p className="mt-2">
-            {notes.length === 0 ? '还没有学习笔记，先记一条或去语音笔记整理吧～' : '没有符合搜索条件的笔记'}
+            {notes.length === 0 ? t('notes.empty') : t('notes.emptyFiltered')}
           </p>
         </div>
       ) : (
@@ -201,7 +219,7 @@ export function NotesTabPanel({
                     </span>
                     {note.sourceRef?.module === 'voice' && (
                       <span className="rounded bg-[var(--sem-warn-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--sem-warn-fg)]">
-                        语音听课
+                        {t('notes.voiceBadge')}
                       </span>
                     )}
                   </div>
@@ -220,7 +238,7 @@ export function NotesTabPanel({
                     }
                   }}
                   className="rounded-lg p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--sem-danger-bg)] hover:text-[var(--sem-danger-fg)]"
-                  aria-label="删除笔记"
+                  aria-label={t('notes.deleteAria')}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -228,7 +246,7 @@ export function NotesTabPanel({
               <SafeMathMarkdown content={note.contentMarkdown} className="mt-2 min-w-0 max-w-full text-sm" />
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--divider-subtle)] pt-3">
                 <span className="text-[11px] text-[var(--text-tertiary)]">
-                  {new Date(note.updatedAt).toLocaleString('zh-CN')}
+                  {formatLocaleDate(note.updatedAt, locale)}
                 </span>
                 <button
                   type="button"
@@ -244,7 +262,7 @@ export function NotesTabPanel({
                   className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-container)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--surface-hover-strong)]"
                 >
                   <ImageIcon className="h-3.5 w-3.5" />
-                  生成信息速览图
+                  {t('voice.genCardBtn')}
                 </button>
               </div>
             </div>

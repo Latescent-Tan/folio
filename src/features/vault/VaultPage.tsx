@@ -11,7 +11,6 @@ import {
 import { db } from '../../db/database';
 import {
   ERROR_REASONS,
-  MASTERY_LABELS,
   type ErrorReason,
   type MasteryStatus,
   type MistakeRecord,
@@ -29,7 +28,21 @@ import {
 import type { ClassifiedAiError } from '../../services/ai/errorGuard';
 import { PageHero } from '../../components/PageHero';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
-import { useI18n } from '../../i18n';
+import { useI18n, type TranslationKey } from '../../i18n';
+
+const ERROR_REASON_KEYS: Record<ErrorReason, TranslationKey> = {
+  概念模糊: 'reason.concept',
+  公式记混: 'reason.formula',
+  审题漏条件: 'reason.reading',
+  计算粗心: 'reason.calc',
+  无思路: 'reason.stuck',
+};
+
+const MASTERY_KEYS: Record<MasteryStatus, TranslationKey> = {
+  unmastered: 'mastery.unmastered',
+  fuzzy: 'mastery.fuzzy',
+  mastered: 'mastery.mastered',
+};
 
 interface VaultPageProps {
   mistakes: MistakeRecord[];
@@ -81,7 +94,7 @@ export function VaultPage({
       if (found && found.id !== undefined) {
         setSelectedMistakeId(found.id);
       } else {
-        setJumpNotice('该关联错题已被删除或暂不存在。');
+        setJumpNotice(t('vault.jumpMistakeMissing'));
       }
       onJumpConsumed?.();
     } else if (jumpTarget.kind === 'note') {
@@ -93,7 +106,7 @@ export function VaultPage({
           setHighlightNoteUuid((prev) => (prev === found.uuid ? null : prev));
         }, 4000);
       } else {
-        setJumpNotice('该关联笔记已被删除或暂不存在。');
+        setJumpNotice(t('vault.jumpNoteMissing'));
       }
       onJumpConsumed?.();
     }
@@ -191,7 +204,7 @@ export function VaultPage({
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              错题档案库（{mistakes.length}）
+              {t('vault.tabMistakes', { n: mistakes.length })}
             </button>
             <button
               type="button"
@@ -202,7 +215,7 @@ export function VaultPage({
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              学习笔记（{notes.length}）
+              {t('vault.tabNotes', { n: notes.length })}
             </button>
           </div>
         }
@@ -230,9 +243,11 @@ export function VaultPage({
           {/* 顶部薄弱点统计卡片 */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
-              <div className="text-xs text-[var(--text-secondary)]">累计错题总数</div>
+              <div className="text-xs text-[var(--text-secondary)]">{t('vault.statTotal')}</div>
               <div className="mt-1 text-2xl font-semibold text-[var(--text-primary)]">{stats.total}</div>
-              <div className="mt-1 text-[11px] text-[var(--text-tertiary)]">已掌握 {stats.mastered} 道</div>
+              <div className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                {t('vault.statMasteredCount', { n: stats.mastered })}
+              </div>
             </div>
 
             <button
@@ -243,13 +258,15 @@ export function VaultPage({
               }}
               className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 text-left shadow-xs transition hover:border-[var(--accent-primary)]/40"
             >
-              <div className="text-xs text-[var(--text-secondary)]">待攻克（未掌握+模糊）</div>
+              <div className="text-xs text-[var(--text-secondary)]">{t('vault.statPending')}</div>
               <div className="mt-1 text-2xl font-semibold text-[var(--sem-warn-fg)]">{stats.pending}</div>
-              <div className="mt-1 text-[11px] text-[var(--accent-primary)]">点此筛选待攻克错题 →</div>
+              <div className="mt-1 text-[11px] text-[var(--accent-primary)]">
+                {t('vault.statPendingHint')}
+              </div>
             </button>
 
             <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
-              <div className="text-xs text-[var(--text-secondary)]">掌握率</div>
+              <div className="text-xs text-[var(--text-secondary)]">{t('vault.statRate')}</div>
               <div className="mt-1 text-2xl font-semibold text-[var(--accent-primary)]">{stats.masteryRate}%</div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EFECE2]">
                 <div
@@ -262,7 +279,7 @@ export function VaultPage({
             <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
               <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
                 <TrendingDown className="h-3.5 w-3.5 text-[var(--sem-warn-fg)]" />
-                薄弱点雷达
+                {t('vault.statRadar')}
               </div>
               {stats.weakestSubject ? (
                 <button
@@ -270,10 +287,15 @@ export function VaultPage({
                   onClick={() => setSubjectFilter(stats.weakestSubject![0])}
                   className="mt-1 block text-left text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
                 >
-                  最薄弱：{stats.weakestSubject[0]}（{stats.weakestSubject[1]} 道待补）
+                  {t('vault.statWeakest', {
+                    subject: stats.weakestSubject[0],
+                    n: stats.weakestSubject[1],
+                  })}
                 </button>
               ) : (
-                <div className="mt-1 text-sm font-medium text-[var(--accent-primary)]">当前暂无薄弱科目</div>
+                <div className="mt-1 text-sm font-medium text-[var(--accent-primary)]">
+                  {t('vault.statNoWeak')}
+                </div>
               )}
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {stats.topReasons.map(([reason, count]) => (
@@ -283,7 +305,7 @@ export function VaultPage({
                     onClick={() => setReasonFilter(reason)}
                     className="rounded bg-[var(--sem-warn-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--sem-warn-fg)] hover:bg-[#FDECC8]"
                   >
-                    {reason} · {count}
+                    {t(ERROR_REASON_KEYS[reason])} · {count}
                   </button>
                 ))}
               </div>
@@ -295,7 +317,7 @@ export function VaultPage({
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)]">
                 <Filter className="h-3.5 w-3.5" />
-                筛选
+                {t('common.filter')}
               </span>
               <div className="relative min-w-[160px] flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
@@ -303,7 +325,7 @@ export function VaultPage({
                   type="text"
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="搜题干、标签或避坑点…"
+                  placeholder={t('vault.searchPlaceholder')}
                   className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] py-1.5 pl-8 pr-3 text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
                 />
               </div>
@@ -313,7 +335,7 @@ export function VaultPage({
                 onChange={(e) => setSubjectFilter(e.target.value)}
                 className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
               >
-                <option value="ALL">全部科目</option>
+                <option value="ALL">{t('vault.allSubjects')}</option>
                 {stats.allSubjects.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -326,10 +348,10 @@ export function VaultPage({
                 onChange={(e) => setTagFilter(e.target.value)}
                 className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
               >
-                <option value="ALL">全部知识点</option>
-                {stats.allTags.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+                <option value="ALL">{t('vault.allTags')}</option>
+                {stats.allTags.map((tag) => (
+                  <option key={tag} value={tag}>
+                    {tag}
                   </option>
                 ))}
               </select>
@@ -339,10 +361,10 @@ export function VaultPage({
                 onChange={(e) => setReasonFilter(e.target.value)}
                 className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
               >
-                <option value="ALL">全部错因</option>
+                <option value="ALL">{t('vault.allReasons')}</option>
                 {ERROR_REASONS.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {t(ERROR_REASON_KEYS[r])}
                   </option>
                 ))}
               </select>
@@ -352,10 +374,10 @@ export function VaultPage({
                 onChange={(e) => setMasteryFilter(e.target.value)}
                 className="rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs focus:border-[var(--accent-primary)] focus:outline-none"
               >
-                <option value="ALL">全部状态</option>
-                <option value="unmastered">未掌握</option>
-                <option value="fuzzy">模糊</option>
-                <option value="mastered">已掌握</option>
+                <option value="ALL">{t('vault.allStatuses')}</option>
+                <option value="unmastered">{t('mastery.unmastered')}</option>
+                <option value="fuzzy">{t('mastery.fuzzy')}</option>
+                <option value="mastered">{t('mastery.mastered')}</option>
               </select>
 
               <button
@@ -364,7 +386,7 @@ export function VaultPage({
                 className="inline-flex items-center gap-1 rounded-xl border border-[var(--divider)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-base)]"
               >
                 <RotateCcw className="h-3 w-3" />
-                重置
+                {t('common.reset')}
               </button>
             </div>
           </div>
@@ -374,12 +396,10 @@ export function VaultPage({
             <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] py-14 text-center text-sm text-[var(--text-secondary)]">
               <BookOpen className="mx-auto h-9 w-9 text-[var(--text-tertiary)]" />
               <p className="mt-2 font-medium text-[var(--text-primary)]">
-                {mistakes.length === 0 ? '错题库还是空的' : '没有符合当前筛选条件的错题'}
+                {mistakes.length === 0 ? t('vault.emptyTitle') : t('vault.emptyFilteredTitle')}
               </p>
               <p className="mt-1 text-xs">
-                {mistakes.length === 0
-                  ? '去「拍题答疑」上传题目或点击「载入数学演示题体验」，然后一键保存过来吧～'
-                  : '可以点击「重置」查看全部错题。'}
+                {mistakes.length === 0 ? t('vault.emptyDesc') : t('vault.emptyFilteredDesc')}
               </p>
             </div>
           ) : (
@@ -401,7 +421,7 @@ export function VaultPage({
                     {item.imageDataUrl && (
                       <img
                         src={item.imageDataUrl}
-                        alt="错题缩略图"
+                        alt={t('vault.thumbAlt')}
                         className="h-16 w-16 shrink-0 cursor-zoom-in rounded-xl border border-[var(--divider)] object-cover"
                         onClick={() => onOpenLightbox(item.imageDataUrl!)}
                       />
@@ -412,17 +432,19 @@ export function VaultPage({
                           {item.subject}
                         </span>
                         <span className="rounded-md bg-[var(--sem-warn-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--sem-warn-fg)]">
-                          {item.errorReason}
+                          {t(ERROR_REASON_KEYS[item.errorReason])}
                         </span>
                         {item.followUpMessages && item.followUpMessages.length > 0 && (
                           <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-container)]/45 px-1.5 py-0.5 text-[10px] text-[var(--accent-primary)]">
                             <MessageSquare className="h-3 w-3" />
-                            追问 {item.followUpMessages.filter((m) => m.role === 'user').length} 轮
+                            {t('vault.followUpTurns', {
+                              n: item.followUpMessages.filter((m) => m.role === 'user').length,
+                            })}
                           </span>
                         )}
                       </div>
                       <p className="mt-1.5 line-clamp-2 text-sm font-medium text-[var(--text-primary)]">
-                        避坑：{item.pitfall}
+                        {t('vault.pitfallPrefix', { text: item.pitfall })}
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1">
                         {item.tags.slice(0, 4).map((tag) => (
@@ -456,7 +478,7 @@ export function VaultPage({
                               : 'bg-[var(--surface-base)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover-strong)]'
                           }`}
                         >
-                          {MASTERY_LABELS[st]}
+                          {t(MASTERY_KEYS[st])}
                         </button>
                       ))}
                     </div>
@@ -467,22 +489,25 @@ export function VaultPage({
                           setCardSource({
                             sourceType: 'mistake',
                             sourceUuid: item.uuid,
-                            title: `${item.subject} · ${item.errorReason}速览`,
+                            title: t('vault.cardTitleSuffix', {
+                              subject: item.subject,
+                              reason: t(ERROR_REASON_KEYS[item.errorReason]),
+                            }),
                             subject: item.subject,
-                            content: `${item.questionText ?? ''}\n核心避坑：${item.pitfall}\n${item.analysisMarkdown}`,
+                            content: `${item.questionText ?? ''}\n${t('vault.cardPitfallLabel')}${item.pitfall}\n${item.analysisMarkdown}`,
                           })
                         }
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--divider)] bg-[var(--surface-hover)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--accent-container)] hover:text-[var(--accent-primary)]"
                       >
                         <ImageIcon className="h-3 w-3" />
-                        速览图
+                        {t('vault.overviewCardBtn')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setSelectedMistakeId(item.id ?? null)}
                         className="rounded-lg bg-[var(--accent-container)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--surface-hover-strong)]"
                       >
-                        查看详情 / 深度复盘
+                        {t('vault.detailBtn')}
                       </button>
                     </div>
                   </div>
@@ -502,9 +527,12 @@ export function VaultPage({
           setCardSource({
             sourceType: 'mistake',
             sourceUuid: m.uuid,
-            title: `${m.subject} · ${m.errorReason}速览`,
+            title: t('vault.cardTitleSuffix', {
+              subject: m.subject,
+              reason: t(ERROR_REASON_KEYS[m.errorReason]),
+            }),
             subject: m.subject,
-            content: `${m.questionText ?? ''}\n核心避坑：${m.pitfall}\n${m.analysisMarkdown}`,
+            content: `${m.questionText ?? ''}\n${t('vault.cardPitfallLabel')}${m.pitfall}\n${m.analysisMarkdown}`,
           })
         }
         onAiError={onAiError}

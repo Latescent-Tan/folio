@@ -7,10 +7,15 @@ import {
   translate,
   type AppLocale,
 } from '../index';
-import { APP_BUILD_INFO, mapSdkToAndroidVersion } from '../../config/appInfo';
+import {
+  APP_BUILD_INFO,
+  CORE_OPEN_SOURCE_LICENSES,
+  mapSdkToAndroidVersion,
+} from '../../config/appInfo';
 import {
   APP_AUTHOR_META,
   getAuthorAffiliation,
+  getAuthorName,
   getGithubProfileUrl,
   getGithubRepoUrl,
 } from '../../config/appMeta';
@@ -100,6 +105,17 @@ describe('五国语言国际化词典完整性与合规性', () => {
     expect(buildAiLanguageInstruction('zh-TW', true)).toContain('Traditional Chinese');
   });
 
+  it('en / fr / ru 三套外语词典全量零汉字残留', () => {
+    const foreignLocales: AppLocale[] = ['en', 'fr', 'ru'];
+    const cjkRegex = /[\u4e00-\u9fff]/;
+    for (const loc of foreignLocales) {
+      const dict = LOCALE_DICTIONARIES[loc];
+      for (const [k, val] of Object.entries(dict)) {
+        expect(cjkRegex.test(val), `${loc}.${k} unexpectedly contains CJK: ${val}`).toBe(false);
+      }
+    }
+  });
+
   it('插值占位符翻译正常', () => {
     expect(translate('more.apiConfigured', { n: 2 }, 'zh-CN')).toBe('已配置 2/4 个槽位');
     expect(translate('more.apiConfigured', { n: 3 }, 'en')).toBe('3/4 slots ready');
@@ -153,5 +169,19 @@ describe('真实版本/系统要求注入与作者开源信息集中配置', () 
       'https://github.com/Latescent-Tan/folio',
     );
     expect(getGithubProfileUrl('@Latescent-Tan')).toBe('https://github.com/Latescent-Tan');
+
+    // 外语界面作者署名零汉字，中文保留原署名
+    const cjkRegex = /[\u4e00-\u9fff]/;
+    for (const loc of ['en', 'fr', 'ru'] as AppLocale[]) {
+      expect(cjkRegex.test(getAuthorName(loc))).toBe(false);
+      expect(getAuthorName(loc)).toBe('Latescent.Tan');
+    }
+    expect(getAuthorName('zh-CN')).toBe(APP_AUTHOR_META.authorName);
+    expect(getAuthorName('zh-TW')).toBe(APP_AUTHOR_META.authorName);
+
+    // 核心开源许可清单包含 @p10node/office-engine
+    expect(CORE_OPEN_SOURCE_LICENSES.some((item) => item.name === '@p10node/office-engine')).toBe(
+      true,
+    );
   });
 });

@@ -44,7 +44,12 @@ import { SafeMathMarkdown } from '../../components/SafeMathMarkdown';
 import { CorsNoticeCard } from '../../components/CorsNoticeCard';
 import { PageHero } from '../../components/PageHero';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
-import { useI18n, type TranslationKey } from '../../i18n';
+import {
+  LOCALE_DICTIONARIES,
+  SUPPORTED_LOCALES,
+  useI18n,
+  type TranslationKey,
+} from '../../i18n';
 
 const ERROR_REASON_KEY_MAP: Record<ErrorReason, TranslationKey> = {
   概念模糊: 'reason.concept',
@@ -81,7 +86,7 @@ export function SnapSolvePage({
   onUsageUpdated,
   onSavedMistake,
 }: SnapSolvePageProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { isLandscapeWide } = useViewportLayout();
   const effectiveSlot = activeSolveSlot ?? visionConfig;
   const isSlotReady = Boolean(
@@ -115,11 +120,22 @@ export function SnapSolvePage({
 
   // 可编辑错题档案卡片字段
   const [showCardDraft, setShowCardDraft] = useState(false);
-  const [cardSubject, setCardSubject] = useState('高等数学');
+  const [cardSubject, setCardSubject] = useState(() => t('common.defaultMath'));
   const [cardTags, setCardTags] = useState<string[]>([]);
   const [newTagInput, setNewTagInput] = useState('');
   const [cardReason, setCardReason] = useState<ErrorReason>('概念模糊');
   const [cardPitfall, setCardPitfall] = useState('');
+
+  useEffect(() => {
+    setCardSubject((prev) => {
+      for (const loc of SUPPORTED_LOCALES) {
+        if (prev === LOCALE_DICTIONARIES[loc.code]['common.defaultMath']) {
+          return t('common.defaultMath');
+        }
+      }
+      return prev;
+    });
+  }, [locale, t]);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const albumInputRef = useRef<HTMLInputElement>(null);
