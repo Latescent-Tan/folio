@@ -25,9 +25,9 @@ export function mapSdkToAndroidVersion(sdk: number): string {
 }
 
 const rawVersionName =
-  typeof __APP_VERSION_NAME__ !== 'undefined' ? __APP_VERSION_NAME__ : '1.0.0-beta.8';
+  typeof __APP_VERSION_NAME__ !== 'undefined' ? __APP_VERSION_NAME__ : '1.0.0';
 const rawVersionCode =
-  typeof __APP_VERSION_CODE__ !== 'undefined' ? __APP_VERSION_CODE__ : 8;
+  typeof __APP_VERSION_CODE__ !== 'undefined' ? __APP_VERSION_CODE__ : 9;
 const rawPkgVersion =
   typeof __PKG_VERSION__ !== 'undefined' ? __PKG_VERSION__ : '1.0.0';
 const rawMinSdk =

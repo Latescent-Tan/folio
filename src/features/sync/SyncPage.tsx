@@ -692,12 +692,12 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
             key={ext.id}
             className="rounded-2xl border border-dashed border-[var(--divider)] bg-[var(--surface-hover)] p-4 text-xs"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                <Puzzle className="h-4 w-4 text-[var(--accent-primary)]" />
-                {ext.name}
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex min-w-0 items-start gap-1.5 font-semibold leading-snug text-[var(--text-primary)]">
+                <Puzzle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+                <span className="min-w-0 break-words">{ext.name}</span>
               </span>
-              <span className="rounded-full bg-[var(--surface-container)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] ring-1 ring-[var(--divider)]">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-container)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] ring-1 ring-[var(--divider)]">
                 {ext.stage}
               </span>
             </div>

@@ -8,6 +8,7 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Version-v1.0.0-0B57D0?style=flat-square" alt="Version: v1.0.0" />
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | Android" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-6E56CF?style=flat-square" alt="Built with: Antigravity & Gemini" />
 </p>
@@ -211,6 +212,14 @@ No private client secrets are shipped in Folio. Create your own OAuth client in 
   - Preserves your authentic handwriting — **no handwriting beautification or font replacement**.
   - **No `tldraw`** and **no multi-hundred-MB LibreOffice WASM**.
   - Clean, permissive open-source dependency stack.
+
+---
+
+## Roadmap
+
+- **v1.0.0 (Current Stable)**: Full-featured Android & Web handwriting annotation and offline study workspace
+- **v1.1.0 (Planned)**: Native Windows desktop application (standalone client, native direct networking bypassing CORS, and widescreen experience)
+- **v1.2.0 (Planned)**: BYOS cloud sync expansion (official support for Microsoft OneDrive and S3-compatible object storage: Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO)
 
 ---
 

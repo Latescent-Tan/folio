@@ -7,8 +7,8 @@ import path from 'node:path';
 function readBuildVersionMetadata() {
   const root = process.cwd();
   let pkgVersion = '1.0.0';
-  let appVersionName = '1.0.0-beta.5';
-  let appVersionCode = 5;
+  let appVersionName = '1.0.0';
+  let appVersionCode = 9;
   let androidMinSdk = 23;
 
   try {

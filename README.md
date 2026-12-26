@@ -8,6 +8,7 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Version-v1.0.0-0B57D0?style=flat-square" alt="Version: v1.0.0" />
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | Android" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-6E56CF?style=flat-square" alt="Built with: Antigravity & Gemini" />
 </p>
@@ -211,6 +212,14 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
   - 保留用户真实手写笔迹，**不做笔记美化或强行转字体**。
   - **不引入** `tldraw` 与上百 MB 的 LibreOffice WASM。
   - 界面与逻辑保持简洁独立，仅采用宽松开源协议依赖。
+
+---
+
+## 版本路线图（Roadmap）
+
+- **v1.0.0（当前正式版）**：Android & Web 全功能手写批注与离线研学工作台
+- **v1.1.0（计划中）**：Windows 原生桌面端应用（独立客户端、桌面端原生网络直连绕过 CORS 与宽屏体验）
+- **v1.2.0（计划中）**：BYOS 云同步扩展（正式接入 Microsoft OneDrive 与 S3 兼容对象存储：阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO）
 
 ---
 
