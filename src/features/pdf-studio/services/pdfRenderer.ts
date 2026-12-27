@@ -1,13 +1,7 @@
-import {
-  GlobalWorkerOptions,
-  getDocument,
-  type PDFDocumentProxy,
-  type RenderTask,
-} from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 // 指向构建时经 esbuild(chrome70) 转译并注入 ES2018 Polyfill 的本地离线 Worker（兼容子路径部署）
 const PDFJS_ASSET_BASE = `${import.meta.env.BASE_URL || './'}pdfjs/`;
-GlobalWorkerOptions.workerSrc = `${PDFJS_ASSET_BASE}pdf.worker.compat.mjs`;
 
 /**
  * 打开本地 PDF Blob：
@@ -15,13 +9,16 @@ GlobalWorkerOptions.workerSrc = `${PDFJS_ASSET_BASE}pdf.worker.compat.mjs`;
  * 确保中文课件 PDF 离线打开也不会变空白，并兼容 Android WebView 70+。
  */
 export async function openPdfDocument(blob: Blob): Promise<PDFDocumentProxy> {
+  const { GlobalWorkerOptions, getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const assetBase = new URL(PDFJS_ASSET_BASE, document.baseURI);
+  GlobalWorkerOptions.workerSrc = new URL('pdf.worker.compat.mjs', assetBase).href;
   const buffer = await blob.arrayBuffer();
   const data = new Uint8Array(buffer);
   const loadingTask = getDocument({
     data,
-    cMapUrl: `${PDFJS_ASSET_BASE}cmaps/`,
+    cMapUrl: new URL('cmaps/', assetBase).href,
     cMapPacked: true,
-    standardFontDataUrl: `${PDFJS_ASSET_BASE}standard_fonts/`,
+    standardFontDataUrl: new URL('standard_fonts/', assetBase).href,
   });
   return loadingTask.promise;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { App as CapApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
@@ -28,6 +28,7 @@ import {
 import { BillingAlertModal } from './components/BillingAlertModal';
 import { FolioLogo } from './components/FolioLogo';
 import { ImageLightbox } from './components/ImageLightbox';
+import { OfflineUpdateNotice } from './components/OfflineUpdateNotice';
 import { SnapSolvePage } from './features/snap-solve/SnapSolvePage';
 import { VaultPage } from './features/vault/VaultPage';
 import { PdfStudioPage } from './features/pdf-studio/PdfStudioPage';
@@ -40,9 +41,22 @@ import {
 } from './services/sync/providers/googleDriveProvider';
 import { dispatchBackHandlers, registerBackHandler } from './platform/backHandler';
 import { useViewportLayout } from './hooks/useViewportLayout';
+import { useDockDrag } from './hooks/useDockDrag';
+import { LiquidOptics } from './components/LiquidOptics';
+import { DockSymbol } from './components/DockSymbol';
 import { useI18n, type TranslationKey } from './i18n';
 
 const SIDEBAR_COLLAPSED_KEY = 'folio_sidebar_collapsed';
+
+function illuminateGlass(event: PointerEvent<HTMLDivElement>) {
+  if (!event.isPrimary || event.target instanceof HTMLCanvasElement ||
+    document.documentElement.dataset.glass !== 'on') return;
+  const surface = (event.target as Element).closest<HTMLElement>('.folio-interactive-glass');
+  if (!surface) return;
+  const bounds = surface.getBoundingClientRect();
+  surface.style.setProperty('--touch-x', event.clientX - bounds.left + 'px');
+  surface.style.setProperty('--touch-y', event.clientY - bounds.top + 'px');
+}
 
 function readInitialSidebarCollapsed(): boolean {
   if (typeof window === 'undefined') return false;
@@ -360,6 +374,10 @@ export function App() {
     });
   }, [inDocImmersiveLandscape, docSidebarOverride]);
 
+  const activeIndex = ALL_BOTTOM_NAV_ITEMS.findIndex(item => item.id === activeTab);
+  const dockDrag = useDockDrag(activeIndex, ALL_BOTTOM_NAV_ITEMS.length,
+    index => navigateTo(ALL_BOTTOM_NAV_ITEMS[index].id));
+
   if (!ready) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[var(--surface-base)] text-sm text-[var(--text-secondary)]">
@@ -391,6 +409,7 @@ export function App() {
                 onClick={() => navigateTo(item.id)}
                 title={labelText}
                 aria-label={labelText}
+                aria-current={active ? 'page' : undefined}
                 className={`flex h-11 w-full items-center overflow-hidden rounded-full text-left text-sm transition-colors active:scale-[0.97] ${
                   active
                     ? 'bg-[var(--nav-pill-bg)] font-semibold text-[var(--nav-pill-fg)]'
@@ -432,6 +451,7 @@ export function App() {
             onClick={() => navigateTo('more')}
             title={t('nav.more')}
             aria-label={t('nav.more')}
+            aria-current={activeTab === 'more' ? 'page' : undefined}
             className={`flex h-11 w-full items-center overflow-hidden rounded-full text-left text-sm transition-colors active:scale-[0.97] ${
               activeTab === 'more'
                 ? 'bg-[var(--nav-pill-bg)] font-semibold text-[var(--nav-pill-fg)]'
@@ -462,7 +482,7 @@ export function App() {
   const pagePanelStyle: React.CSSProperties = {
     paddingTop:
       combinedBanners.length > 0 ? '14px' : 'calc(var(--safe-top) + 18px)',
-    paddingBottom: isLandscapeWide ? 'calc(2rem + var(--safe-bottom))' : '2rem',
+    paddingBottom: isLandscapeWide ? 'calc(2rem + var(--safe-bottom))' : 'calc(2rem + var(--dock-overlap))',
     paddingLeft: isLandscapeWide ? undefined : 'calc(0.75rem + var(--safe-left))',
     paddingRight: isLandscapeWide ? 'calc(1.5rem + var(--safe-right))' : 'calc(0.75rem + var(--safe-right))',
   };
@@ -470,6 +490,8 @@ export function App() {
   return (
     <div
       data-layout={layoutMode}
+      data-paper={(activeTab === 'pdf' && isDocOpened) || undefined}
+      onPointerDownCapture={illuminateGlass}
       className={`folio-viewport-shell flex w-full max-w-full bg-[var(--surface-base)] text-[var(--text-primary)] ${
         isLandscapeWide ? 'flex-row' : 'flex-col'
       }`}
@@ -494,7 +516,7 @@ export function App() {
         }}
         className={
           isLandscapeWide
-            ? 'folio-sidebar-rail z-30 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--divider-subtle)] bg-[var(--surface-alt)] dark:bg-[#1E1F20]'
+            ? 'folio-glass folio-interactive-glass folio-sidebar-rail z-30 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--divider-subtle)] bg-[var(--surface-alt)] dark:bg-[#1E1F20]'
             : 'hidden'
         }
       >
@@ -781,6 +803,7 @@ export function App() {
       </div>
 
       {/* 手机竖屏 & 平板竖屏：底部绝对固定 6 格导航栏（平板竖屏居中限宽，严格避让手势/三按键安全区） */}
+      <LiquidOptics />
       <nav
         data-testid="bottom-nav"
         style={{
@@ -791,51 +814,71 @@ export function App() {
         className={
           isLandscapeWide
             ? 'hidden'
-            : 'z-30 shrink-0 border-t border-[var(--divider-subtle)] bg-[var(--surface-container)]/95 backdrop-blur-md'
+            : 'folio-bottom-nav z-30 shrink-0 border-t border-[var(--divider-subtle)] bg-[var(--surface-container)]'
         }
         aria-label={t('nav.drawerTitle')}
       >
         <div
-          className={
-            isTabletPortrait
-              ? 'mx-auto grid w-full max-w-xl grid-cols-6 py-1.5'
-              : 'grid w-full grid-cols-6 py-1.5'
-          }
+          className={`folio-dock w-full py-1.5 ${isTabletPortrait ? 'mx-auto max-w-xl' : ''}`}
+          {...dockDrag.events}
+          style={{ '--tab-position': (activeIndex + 0.5) * 100 / ALL_BOTTOM_NAV_ITEMS.length + '%' } as React.CSSProperties}
         >
-          {ALL_BOTTOM_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateTo(item.id)}
-                className="flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-0.5 transition active:scale-[0.94]"
-              >
-                <span
-                  className={`flex h-7 w-12 max-w-[92%] items-center justify-center rounded-full transition-colors ${
-                    active
-                      ? 'm3-pill-pop bg-[var(--nav-pill-bg)] text-[var(--nav-pill-fg)]'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
+          <div className="folio-dock-items grid h-full grid-cols-6">
+            {ALL_BOTTOM_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTo(item.id)}
+                  aria-label={t(item.labelKey)}
+                  aria-current={active ? 'page' : undefined}
+                  className="dock-item flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-0.5 transition active:scale-[0.94]"
                 >
-                  <Icon
-                    className="h-[18px] w-[18px] shrink-0"
-                    strokeWidth={active ? 2.2 : 1.75}
-                  />
-                </span>
-                <span
-                  className={`max-w-full truncate text-[10px] leading-tight ${
-                    active
-                      ? 'font-semibold text-[var(--text-primary)]'
-                      : 'font-medium text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {t(item.shortLabelKey)}
-                </span>
-              </button>
-            );
-          })}
+                  <span
+                    className={`flex h-7 w-12 max-w-[92%] items-center justify-center rounded-full transition-colors ${
+                      active
+                        ? 'm3-pill-pop bg-[var(--nav-pill-bg)] text-[var(--nav-pill-fg)]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <DockSymbol tab={item.id} />
+                    <Icon
+                      className="h-[18px] w-[18px] shrink-0"
+                      strokeWidth={active ? 2.2 : 1.75}
+                    />
+                  </span>
+                  <span
+                    className={`max-w-full truncate text-[10px] leading-tight ${
+                      active
+                        ? 'font-semibold text-[var(--text-primary)]'
+                        : 'font-medium text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {t(item.shortLabelKey)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="dock-surface folio-glass" aria-hidden="true" />
+          {/* The optical copy has no controls, focus stops or accessible names. */}
+          <div className="dock-lens-plane" aria-hidden="true">
+            <div className="dock-loupe">
+              <canvas className="dock-prism" aria-hidden="true" />
+              <div className="dock-refraction">
+                <div className="dock-projection grid grid-cols-6">
+                  {ALL_BOTTOM_NAV_ITEMS.map(item => (
+                    <div key={item.id} className="dock-item flex min-w-0 flex-col items-center justify-center px-0.5 py-0.5">
+                      <span className="flex items-center justify-center"><DockSymbol tab={item.id} /></span>
+                      <span className="max-w-full truncate leading-tight">{t(item.shortLabelKey)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </nav>
 
@@ -848,6 +891,7 @@ export function App() {
       />
 
       <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
+      <OfflineUpdateNotice />
 
       {exitToast && (
         <div

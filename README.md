@@ -9,11 +9,20 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Version-v1.0.2-0B57D0?style=flat-square" alt="Version: v1.0.2" />
-  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | Android" />
-  <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-6E56CF?style=flat-square" alt="Built with: Antigravity & Gemini" />
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android" />
+  <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
-> **支持平台**：Web / Android（Capacitor 7 + OkHttp 4，兼容 Android System WebView 70+）
+> **支持平台** · Web、iPhone 和 iPad 的 Safari / 主屏幕网页应用、Android（Capacitor 7 + OkHttp 4，兼容 Android System WebView 70+）
+
+### 在 iPhone 和 iPad 上[打开 Folio](https://latescent-tan.github.io/folio/)
+
+1. 用 Safari 打开网页，轻点**分享 → 添加到主屏幕**。如果有“作为网页 App 打开”，请开启，再点“添加”。使用网页版无需签名或安装 IPA。[查看 Apple 操作指南](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios)
+2. 第一次从主屏幕启动时保持联网。准备离线使用时，在**更多 → 离线与存储**下载文档组件，等到界面显示已就绪。平时也会按需缓存用过的组件。AI 和云同步仍需联网，所选服务需要支持浏览器跨域访问。
+3. 打开**更多 → 液态玻璃**，拖动预览镜片，调节不透明度和模糊强度。轻点底栏可切换页面，也可以按住横滑，松手选中。快拖时镜片会拉长，停住或反向时回弹，经过边缘的图标和文字会弯曲并出现棱镜色散。浏览器提供相关偏好时，网页会尊重系统的减少动态效果和减少透明度设置。关闭效果或将模糊调到零可以降低渲染开销。纸面和笔迹保持原色。
+4. 定期在**错题库**导出 ZIP。迁移文档时记得勾选打包原文档。Safari、主屏幕应用和不同网址下的数据可能彼此独立，清理浏览器数据、换设备或更换入口前请先备份。
+
+收到更新提示后，保存内容并关闭全部 Folio 窗口，再次打开即可更新。更新后请重新确认离线组件的状态。
 
 ---
 
@@ -218,7 +227,7 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 ## 版本路线图（Roadmap）
 
 - **v1.0.2（当前正式版）**：Android & Web 全功能手写批注与离线研学工作台（已完成五语国际化对齐及移动端手写批注修复）
-- **v1.1.0（计划中）**：液态玻璃（Liquid Glass）UI 动画与面板透明度/模糊强度调节（分层渲染，兼顾 Android WebView 流畅度）
+- **v1.1.0（开发中）** 包含 iPhone / iPad 主屏幕网页应用、离线文档组件和可调节的液态玻璃界面。
 - **v1.2.0（计划中）**：Windows 桌面端上线（基于 **Electron** 封装，产出 `.exe` 安装包，支持原生直连绕过 CORS 与宽屏体验）及 BYOS 云同步扩展（正式接入 **Microsoft OneDrive** 与 **S3 兼容对象存储**：阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO）
 
 ---
@@ -244,7 +253,12 @@ pnpm test
 
 # 构建生产包
 pnpm build
+
+# 在本机预览生产包，测试离线功能
+pnpm preview
 ```
+
+发布网页时把 `dist/` 里的所有内容一起放到 HTTPS 静态站点，保留目录结构。仓库已有 [GitHub Pages 工作流](.github/workflows/deploy-pages.yml)，会在推送到 `main` 后按仓库子路径构建。离线缓存仅在生产构建中启用，可在 localhost 上测试。调试时用浏览器清理缓存前请先备份数据。
 
 ### 构建 Android APK（可选）
 
@@ -283,6 +297,7 @@ cd android
 | **[@Latescent-Tan](https://github.com/Latescent-Tan)**<br /><sub>项目发起与产品负责人</sub> | 产品理念与需求定义、Material 3 视觉与交互把关、手机与平板真机全链路测试、核心体验缺陷定位（如三角形识别、精准橡皮形变、手势/三按键适配与老 WebView 兼容等）与迭代验收。 |
 | **Antigravity**<br /><sub>AI 编码与工程实现</sub> | 全栈应用代码编写、底层手写渲染与几何算法实现、自动化测试、APK 打包构建及仓库文档整理。 |
 | **Gemini**<br /><sub>AI 产品架构与技术顾问</sub> | 产品架构设计建议、交互与文案打磨、疑难问题根因分析与开源发布规划。 |
+| **GPT**<br /><sub>网页适配与测试</sub> | iPhone 和 iPad 网页适配、离线缓存、液态玻璃界面及 WebKit 与 Chromium 浏览器测试。 |
 
 ---
 

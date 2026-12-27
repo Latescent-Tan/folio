@@ -43,6 +43,7 @@ import {
 import { SafeMathMarkdown } from '../../components/SafeMathMarkdown';
 import { CorsNoticeCard } from '../../components/CorsNoticeCard';
 import { PageHero } from '../../components/PageHero';
+import { isIOSWeb } from '../../platform/pwa';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import {
   LOCALE_DICTIONARIES,
@@ -87,6 +88,7 @@ export function SnapSolvePage({
   onSavedMistake,
 }: SnapSolvePageProps) {
   const { t, locale } = useI18n();
+  const ios = isIOSWeb();
   const { isLandscapeWide } = useViewportLayout();
   const effectiveSlot = activeSolveSlot ?? visionConfig;
   const isSlotReady = Boolean(
@@ -655,7 +657,7 @@ export function SnapSolvePage({
 
       {/* 未配置 Key 温和引导条 */}
       {!isSlotReady && !isDemoSession && (
-        <div className="flex flex-col gap-2 rounded-2xl bg-[var(--surface-container)] px-4 py-3 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+        <div className="folio-card flex flex-col gap-2 rounded-2xl bg-[var(--surface-container)] px-4 py-3 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
           <span>{t('snap.needKeyBanner')}</span>
           <button
             type="button"
@@ -679,12 +681,12 @@ export function SnapSolvePage({
             isLandscapeWide ? 'col-span-5' : ''
           }`}
         >
-          <div className="min-w-0 max-w-full box-border overflow-hidden rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs sm:p-5">
+          <div className="folio-card min-w-0 max-w-full box-border overflow-hidden rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('snap.step1')}</h2>
               <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-base)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
-                <ClipboardPaste className="h-3 w-3" />
-                {t('snap.pasteHint')}
+                {ios ? <ImagePlus className="h-3 w-3" /> : <ClipboardPaste className="h-3 w-3" />}
+                {t(ios ? 'snap.touchHint' : 'snap.pasteHint')}
               </span>
             </div>
 
@@ -727,7 +729,7 @@ export function SnapSolvePage({
                   void handleImageBlob(file);
                 }
               }}
-              className={`mt-3 rounded-xl border-2 border-dashed p-4 text-center transition ${
+              className={`folio-upload mt-3 rounded-xl border-2 border-dashed p-4 text-center transition ${
                 isDragging
                   ? 'border-[var(--accent-primary)] bg-[var(--accent-container)]'
                   : 'border-[var(--divider)] bg-[var(--surface-hover)]'
@@ -779,7 +781,7 @@ export function SnapSolvePage({
                 </div>
               ) : (
                 <div className="py-5">
-                  <p className="text-sm font-medium text-[var(--text-primary)]">{t('snap.dropHint')}</p>
+                  <p className="text-sm font-medium text-[var(--text-primary)]">{t(ios ? 'snap.touchPrompt' : 'snap.dropHint')}</p>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
                     {t('snap.compressHint')}
                   </p>
@@ -922,7 +924,7 @@ export function SnapSolvePage({
           )}
 
           {/* 解析结果卡 */}
-          <div className="min-w-0 max-w-full box-border overflow-hidden rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs sm:p-5">
+          <div className="folio-card min-w-0 max-w-full box-border overflow-hidden rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--divider-subtle)] pb-3">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -1073,7 +1075,7 @@ export function SnapSolvePage({
 
           {/* 错题档案卡片（可编辑 + 一键保存） */}
           {showCardDraft && (
-            <div className="rounded-2xl border border-[var(--accent-primary)]/25 bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
+            <div className="folio-card rounded-2xl border border-[var(--accent-primary)]/25 bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[var(--accent-on-container)]">{t('snap.draftTitle')}</h3>
                 <span className="text-[11px] text-[var(--text-secondary)]">{t('snap.saveToIndexedDb')}</span>

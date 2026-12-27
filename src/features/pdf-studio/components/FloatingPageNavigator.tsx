@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useI18n } from '../../../i18n';
-import { useViewportLayout } from '../../../hooks/useViewportLayout';
 
 interface FloatingPageNavigatorProps {
   pageNumber: number;
@@ -22,7 +21,6 @@ export function FloatingPageNavigator({
   onPageChange,
 }: FloatingPageNavigatorProps) {
   const { t } = useI18n();
-  const { isLandscapeWide } = useViewportLayout();
   const [jumpOpen, setJumpOpen] = useState(false);
   const [inputValue, setInputValue] = useState(String(pageNumber));
 
@@ -43,14 +41,10 @@ export function FloatingPageNavigator({
 
   return (
     <div
-      style={{
-        bottom: isLandscapeWide
-          ? 'calc(1.25rem + var(--safe-bottom))'
-          : 'calc(4.8rem + var(--safe-bottom))',
-      }}
+      style={{ bottom: 'var(--floating-bottom)' }}
       className="pointer-events-none fixed left-1/2 z-30 -translate-x-1/2"
     >
-      <div className="pointer-events-auto relative flex items-center gap-1 rounded-full border border-[var(--divider)]/90 bg-[var(--surface-container)]/90 px-2 py-1.5 shadow-lg backdrop-blur-sm">
+      <div className="folio-glass folio-interactive-glass folio-pager pointer-events-auto relative flex items-center gap-1 rounded-full border border-[var(--divider)]/90 bg-[var(--surface-container)]/90 px-2 py-1.5 shadow-lg">
         <button
           type="button"
           disabled={pageNumber <= 1}
@@ -69,7 +63,7 @@ export function FloatingPageNavigator({
             setJumpOpen((v) => !v);
           }}
           className="inline-flex min-w-[78px] items-center justify-center gap-1 rounded-full bg-[var(--surface-hover)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)] ring-1 ring-[var(--divider)] hover:bg-[var(--accent-container)] hover:text-[var(--accent-on-container)]"
-          title="点击快速跳页"
+          title={t('pdf.jumpTitle')}
         >
           <span>{pageNumber}</span>
           <span className="text-[var(--text-tertiary)]">/</span>
@@ -93,7 +87,7 @@ export function FloatingPageNavigator({
               e.preventDefault();
               commitJump();
             }}
-            className="absolute bottom-12 left-1/2 flex w-56 -translate-x-1/2 flex-col gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xl"
+            className="folio-glass absolute bottom-12 left-1/2 flex w-56 -translate-x-1/2 flex-col gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xl"
           >
             <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
               <span className="font-semibold text-[var(--text-primary)]">{t('pdf.quickJump')}</span>

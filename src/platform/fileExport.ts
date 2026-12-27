@@ -48,7 +48,8 @@ function triggerBrowserDownload(blob: Blob, fileName: string): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Safari may start reading the download after the click handler returns.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 /**

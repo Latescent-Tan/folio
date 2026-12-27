@@ -216,7 +216,7 @@ export function InsightsPage({
       />
 
       {isGenerating && (
-        <div className="space-y-2 rounded-3xl bg-[var(--surface-container)] p-4">
+        <div className="folio-card space-y-2 rounded-3xl bg-[var(--surface-container)] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
             <Loader2 className="h-4 w-4 animate-spin text-[#4285F4]" />
             <span>{t('insights.generating')}</span>
@@ -226,7 +226,7 @@ export function InsightsPage({
       )}
 
       {/* 省 Token 与余额保护说明条 */}
-      <div className="grid grid-cols-1 gap-3 rounded-3xl bg-[var(--surface-container)] p-4 text-xs text-[var(--text-secondary)] sm:grid-cols-3 sm:p-5">
+      <div className="folio-card grid grid-cols-1 gap-3 rounded-3xl bg-[var(--surface-container)] p-4 text-xs text-[var(--text-secondary)] sm:grid-cols-3 sm:p-5">
         <div>
           <div className="font-semibold text-[var(--text-primary)]">{t('insights.tokenSaverTitle')}</div>
           <p className="mt-1 leading-relaxed">
@@ -349,7 +349,7 @@ export function InsightsPage({
             return (
               <article
                 key={card.uuid}
-                className="m3-card-stagger flex flex-col rounded-3xl bg-[var(--surface-container)] p-5 transition hover:bg-[var(--surface-hover)]"
+                className="folio-card m3-card-stagger flex flex-col rounded-3xl bg-[var(--surface-container)] p-5 transition hover:bg-[var(--surface-hover)]"
                 style={{ '--stagger-i': Math.min(index, 5) } as React.CSSProperties}
               >
                 <div className="flex items-start justify-between gap-2">

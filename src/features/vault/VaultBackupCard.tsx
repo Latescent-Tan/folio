@@ -165,7 +165,7 @@ export function VaultBackupCard({ onBackupChanged }: VaultBackupCardProps) {
   };
 
   return (
-    <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+    <div className="folio-card rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">

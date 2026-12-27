@@ -11,7 +11,7 @@ export function ImageLightbox({ src, alt = '原题大图预览', onClose }: Imag
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="folio-lightbox fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="原题大图预览"

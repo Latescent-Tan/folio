@@ -134,6 +134,9 @@ export function PdfToolbar(props: PdfToolbarProps) {
     { id: 'ai_crop', label: t('pdf.toolAiCrop'), icon: Crop },
   ];
 
+  // Keep a selected specialist tool visible when the user collapses the toolbar.
+  const quickTools: PdfToolMode[] = ['hand', 'pen', 'eraser'];
+  quickTools.push(quickTools.includes(props.tool) ? 'lasso' : props.tool);
   const swatches =
     props.brush === 'highlighter' ? QUICK_HIGHLIGHTER_COLORS : QUICK_INK_COLORS;
   const normalizedActiveColor = normalizeHex(props.color) ?? props.color.toUpperCase();
@@ -142,10 +145,10 @@ export function PdfToolbar(props: PdfToolbarProps) {
   );
 
   return (
-    <div className="space-y-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-2.5 shadow-xs">
+    <div id="annotation-tools" className="folio-tools folio-glass folio-interactive-glass relative z-10 space-y-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-2.5 shadow-xs">
       {/* 第一行：主工具 + Undo/Redo + 核心开关 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="folio-tool-rail flex flex-wrap items-center gap-1">
           {tools.map((t) => {
             const Icon = t.icon;
             const active = props.tool === t.id;
@@ -153,7 +156,10 @@ export function PdfToolbar(props: PdfToolbarProps) {
               <button
                 key={t.id}
                 type="button"
-                title={t.hint}
+                title={t.hint ?? t.label}
+                aria-label={t.label}
+                aria-pressed={active}
+                data-secondary={!quickTools.includes(t.id) || undefined}
                 onClick={() => {
                   if (t.id === 'image') {
                     props.onTriggerInsertImage();
@@ -187,8 +193,8 @@ export function PdfToolbar(props: PdfToolbarProps) {
             disabled={!props.canUndo}
             onClick={props.onUndo}
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-35"
-            title="撤销（当前页）"
-            aria-label="撤销"
+            title={t('common.undo')}
+            aria-label={t('common.undo')}
           >
             <Undo2 className="h-4 w-4" />
           </button>
@@ -197,15 +203,15 @@ export function PdfToolbar(props: PdfToolbarProps) {
             disabled={!props.canRedo}
             onClick={props.onRedo}
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-35"
-            title="重做（当前页）"
-            aria-label="重做"
+            title={t('common.redo')}
+            aria-label={t('common.redo')}
           >
             <Redo2 className="h-4 w-4" />
           </button>
         </div>
 
         {/* 右侧功能开关 */}
-        <div className="relative flex flex-wrap items-center gap-1.5">
+        <div className="folio-secondary relative flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => props.onToggleStylusOnly(!props.stylusOnlyMode)}
@@ -321,7 +327,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
                 <span>排版有偏差？</span>
               </button>
               {layoutHintOpen && (
-                <div className="absolute right-0 top-10 z-30 w-72 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 text-xs leading-relaxed text-[var(--text-primary)] shadow-xl">
+                <div className="folio-glass absolute right-0 top-10 z-30 w-72 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 text-xs leading-relaxed text-[var(--text-primary)] shadow-xl">
                   <div className="mb-1.5 flex items-center justify-between font-semibold text-[var(--text-primary)]">
                     <span>锁定宽防漂移说明</span>
                     <button
@@ -350,7 +356,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
 
           {/* 图层管理弹窗 */}
           {layerOpen && (
-            <div className="absolute right-0 top-10 z-30 w-64 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xl">
+            <div className="folio-glass absolute right-0 top-10 z-30 w-64 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xl">
               <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-primary)]">
                 <span>简易图层管理</span>
                 <button
@@ -427,7 +433,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
       )}
 
       {props.tool === 'pen' && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--divider-subtle)] pt-2 text-xs">
+        <div className="folio-pen-options flex flex-wrap items-center gap-3 border-t border-[var(--divider-subtle)] pt-2 text-xs">
           {/* 5 种笔刷 */}
           <div className="flex flex-wrap items-center gap-1">
             {BRUSH_LIST.map((b) => (
@@ -472,7 +478,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
           </div>
 
           {/* 精简 5 快捷色 + 32 色/自定义 HSV 调色盘按钮 */}
-          <div className="flex items-center gap-1.5">
+          <div className="folio-swatches flex items-center gap-1.5">
             {swatches.map((hex) => {
               const selected = normalizedActiveColor === hex.toUpperCase();
               const borderStyle =

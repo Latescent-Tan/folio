@@ -21,7 +21,7 @@ import {
   SUPPORTED_DOCUMENT_ACCEPT,
   getFormatBadgeClass,
 } from '../services/documentRegistry';
-import { PAPER_TEMPLATE_OPTIONS } from '../services/notebookGenerator';
+import { PAPER_TEMPLATE_OPTIONS } from '../services/paperTemplates';
 import { PageHero } from '../../../components/PageHero';
 import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import {
@@ -156,15 +156,18 @@ export function PdfDocLibrary({
     });
   }, [documents, formatFilter, subjectFilter, tagFilter, keyword, sortKey]);
 
+  const describeFailure = (err: unknown, fallback: string) => {
+    if (!navigator.onLine && err instanceof TypeError) return t('offline.needReaders');
+    return err instanceof Error ? err.message : fallback;
+  };
+
   const handleFileChange = async (file: File) => {
     setErrorMsg('');
     setBusyMsg(t('pdf.parsingFile', { name: file.name }));
     try {
       await onImportFile(file);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : t('pdf.importFail'),
-      );
+      setErrorMsg(describeFailure(err, t('pdf.importFail')));
     } finally {
       setBusyMsg('');
     }
@@ -176,7 +179,7 @@ export function PdfDocLibrary({
     try {
       await onGenerateSample(kind);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t('pdf.generateFail', { label }));
+      setErrorMsg(describeFailure(err, t('pdf.generateFail', { label })));
     } finally {
       setBusyMsg('');
     }
@@ -227,7 +230,7 @@ export function PdfDocLibrary({
       });
       setNbTitle('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t('pdf.createNotebookFail'));
+      setErrorMsg(describeFailure(err, t('pdf.createNotebookFail')));
     } finally {
       setBusyMsg('');
     }
@@ -280,7 +283,7 @@ export function PdfDocLibrary({
       />
 
       {/* 零素材一键体验示例（深色模式提亮文字亮度与描边确保清晰易读） */}
-      <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-[var(--surface-container)] px-3.5 py-2.5 text-xs">
+      <div className="folio-card flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-[var(--surface-container)] px-3.5 py-2.5 text-xs">
         <span className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]">
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
           {t('pdf.quickTryLabel')}
@@ -321,7 +324,7 @@ export function PdfDocLibrary({
 
       {/* 筛选、搜索与排序栏 */}
       {documents.length > 0 && (
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xs">
+        <div className="folio-card flex flex-col gap-2.5 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xs">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
@@ -437,7 +440,7 @@ export function PdfDocLibrary({
             return (
               <article
                 key={doc.uuid}
-                className="flex flex-col rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs transition hover:border-[var(--accent-primary)]/40"
+                className="folio-card flex flex-col rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs transition hover:border-[var(--accent-primary)]/40"
               >
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-container)] text-[var(--accent-primary)]">
@@ -559,11 +562,11 @@ export function PdfDocLibrary({
       {/* 新建空白手写纸张模板笔记本弹窗 */}
       {notebookModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
+          className="folio-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
           onClick={() => setNotebookModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg space-y-4 rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
+            className="folio-glass w-full max-w-lg space-y-4 rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -696,11 +699,11 @@ export function PdfDocLibrary({
       {/* 科目与标签编辑弹窗 */}
       {editingDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
+          className="folio-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
           onClick={() => setEditingDoc(null)}
         >
           <div
-            className="w-full max-w-sm space-y-3 rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
+            className="folio-glass w-full max-w-sm space-y-3 rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

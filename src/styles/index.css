@@ -590,7 +590,7 @@
   color: #1f1f1f;
 }
 
-@supports not (backdrop-filter: blur(1px)) {
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .backdrop-blur-md,
   .backdrop-blur-xs {
     background-color: rgba(255, 255, 255, 0.96);

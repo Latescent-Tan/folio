@@ -1,0 +1,176 @@
+/* The Android shell supplies --native-safe-*. Safari supplies env(safe-area-inset-*).
+   The existing --safe-* tokens keep both sources in one coordinate system. */
+:root {
+  --visible-height: 100vh;
+  --ios-offset: 0px;
+}
+@supports (height: 100dvh) {
+  :root { --visible-height: 100dvh; }
+}
+
+.folio-viewport-shell {
+  --dock-overlap: 0px;
+  --floating-bottom: calc(76px + var(--safe-bottom));
+  position: relative;
+}
+.folio-viewport-shell[data-layout="landscape-wide"] {
+  --floating-bottom: calc(20px + var(--safe-bottom));
+}
+[data-tab-panel] {
+  scroll-padding-top: calc(12px + var(--safe-top));
+  scroll-padding-bottom: calc(16px + var(--dock-overlap));
+}
+
+:root[data-ios] {
+  --visible-height: var(--ios-height, 100vh);
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+[data-ios] .folio-viewport-shell {
+  top: var(--ios-offset);
+  height: var(--visible-height);
+  max-height: var(--visible-height);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "PingFang TC", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-ios] [data-tab-panel]::-webkit-scrollbar { display: none; }
+[data-ios] input:not([type="range"]):not([type="radio"]):not([type="checkbox"]):not([type="color"]),
+[data-ios] select,
+[data-ios] textarea {
+  /* Avoid automatic field zoom without disabling user zoom. */
+  font-size: 16px;
+  max-width: 100%;
+}
+[data-ios] button { touch-action: manipulation; }
+[data-ios] .folio-hero button,
+[data-ios] .folio-upload button,
+[data-ios] [role="radiogroup"] button { min-height: 44px; }
+[data-ios] .folio-dock button { min-height: 46px; }
+[data-keyboard="open"] .folio-viewport-shell {
+  --dock-overlap: 0px;
+  --floating-bottom: 8px;
+  --safe-bottom: 0px;
+}
+[data-keyboard="open"] .folio-bottom-nav { display: none; }
+
+/* A scrollable sheet must fit in the area above both the keyboard and the home bar. */
+.folio-dialog, .folio-lightbox {
+  top: var(--ios-offset);
+  bottom: auto;
+  height: var(--visible-height);
+  padding: calc(14px + var(--safe-top)) calc(14px + var(--safe-right))
+    calc(14px + var(--safe-bottom)) calc(14px + var(--safe-left));
+}
+.folio-dialog > .folio-glass {
+  max-height: 100%;
+  overscroll-behavior: contain;
+}
+.folio-dialog > .folio-glass:not(.overflow-hidden) { overflow-y: auto; }
+.folio-lightbox > button {
+  top: calc(12px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+}
+.folio-lightbox > img { max-width: 100%; max-height: 100%; }
+@media (max-width: 639px) {
+  .folio-dialog.items-end {
+    padding: calc(12px + var(--safe-top)) var(--safe-right) 0 var(--safe-left);
+  }
+  .folio-dialog.items-end > .folio-glass { padding-bottom: var(--safe-bottom); }
+}
+
+/* Keep WebKit's long-press callout off ink layers only. Text boxes remain editable. */
+.folio-ink-scroll { overscroll-behavior-x: contain; }
+.folio-ink-scroll canvas,
+.folio-scratchpad canvas {
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.folio-lasso {
+  bottom: var(--floating-bottom);
+  max-width: calc(100% - 18px - var(--safe-left) - var(--safe-right));
+  width: max-content;
+  max-height: calc(var(--visible-height) - var(--safe-top) - var(--floating-bottom) - 14px);
+  overflow-y: auto;
+}
+.folio-diagnostics {
+  right: calc(12px + var(--safe-right));
+  bottom: var(--floating-bottom);
+}
+@media (max-width: 1023px) {
+  .folio-scratchpad {
+    height: calc(var(--visible-height) * 0.46 + var(--safe-bottom));
+    left: var(--safe-left);
+    right: var(--safe-right);
+    padding-bottom: var(--safe-bottom);
+  }
+}
+[data-testid="color-picker-popover"] {
+  max-height: calc(var(--visible-height) - 26px - var(--safe-top) - var(--safe-bottom));
+}
+[data-ios] .m3-sheet-enter {
+  top: auto;
+  bottom: calc(100% - var(--visible-height) - var(--ios-offset));
+  padding-left: calc(16px + var(--safe-left));
+  padding-right: calc(16px + var(--safe-right));
+}
+.folio-update {
+  position: fixed;
+  z-index: 35;
+  left: 50%;
+  bottom: var(--floating-bottom);
+  width: calc(100% - var(--safe-left) - var(--safe-right) - 24px);
+  max-width: 460px;
+  transform: translateX(-50%);
+  box-shadow: 0 4px 24px rgba(14, 35, 62, 0.16);
+}
+
+/* Allow the paper to fill the first screen on phones and in narrow Split View.
+   Use the same buttons and pointer handlers for both sizes. */
+.folio-tools-toggle { display: none; }
+@media (max-width: 639px), (max-height: 500px) and (pointer: coarse) {
+  .folio-editor { gap: 8px; }
+  .folio-editor-header, .folio-tools { padding: 6px 8px; }
+  .folio-title-row { width: 100%; }
+  .folio-title-row h1 { flex: 1; }
+  .folio-editor[data-tools="compact"] .folio-title-row > span,
+  .folio-title-row > button:first-child span { display: none; }
+  .folio-editor[data-tools="full"] .folio-title-row { flex-wrap: wrap; }
+  .folio-editor[data-tools="full"] .folio-title-row > span { order: 1; }
+  .folio-editor[data-tools="full"] .folio-title-row::after { content: ""; flex-basis: 100%; order: 0; }
+  .folio-title-row > button:first-child {
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+  }
+  .folio-title-row > button:first-child svg { width: 18px; height: 18px; }
+  .folio-tools-toggle { display: inline-flex; min-height: 42px; }
+  .folio-editor[data-tools="compact"] .folio-secondary,
+  .folio-editor[data-tools="compact"] .folio-tool-rail [data-secondary],
+  .folio-editor[data-tools="compact"] .folio-tool-rail button span,
+  .folio-editor[data-tools="compact"] .folio-tools > div + div:not(.folio-pen-options),
+  .folio-editor[data-tools="compact"] .folio-pen-options > :not(.folio-swatches) {
+    display: none;
+  }
+  .folio-editor[data-tools="compact"] .folio-tool-rail {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 1px repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .folio-editor[data-tools="compact"] .folio-tool-rail > div { margin: 0; }
+  .folio-editor[data-tools="compact"] .folio-tool-rail button {
+    justify-content: center;
+    width: 100%;
+    height: 44px;
+    padding: 0;
+    border-radius: 16px;
+  }
+  .folio-editor[data-tools="compact"] .folio-tool-rail svg { width: 19px; height: 19px; }
+  .folio-editor[data-tools="compact"] .folio-pen-options { justify-content: center; padding: 8px 0 4px; }
+  .folio-editor[data-tools="compact"] .folio-swatches { width: 100%; justify-content: space-around; }
+  .folio-editor[data-tools="compact"] .folio-swatches button { height: 32px; width: 32px; }
+}

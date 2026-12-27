@@ -113,7 +113,7 @@ export function NotesTabPanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+      <div className="folio-card rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t('notes.quickTitle')}</h3>
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <input
@@ -152,7 +152,7 @@ export function NotesTabPanel({
 
       {/* 可搜索与来源筛选栏 */}
       {notes.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xs">
+        <div className="folio-card flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3 shadow-xs">
           <div className="relative min-w-[180px] flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
             <input
@@ -205,7 +205,7 @@ export function NotesTabPanel({
                   if (el) noteCardRefs.current.set(note.uuid, el);
                   else noteCardRefs.current.delete(note.uuid);
                 }}
-                className={`flex flex-col rounded-2xl border bg-[var(--surface-container)] p-4 shadow-xs transition ${
+                className={`folio-card flex flex-col rounded-2xl border bg-[var(--surface-container)] p-4 shadow-xs transition ${
                   highlighted
                     ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/35'
                     : 'border-[var(--divider)]'

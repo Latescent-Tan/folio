@@ -295,7 +295,7 @@ export function PageScratchpadDrawer({
   };
 
   return (
-    <aside className="fixed inset-x-0 bottom-0 z-40 flex h-[44dvh] flex-col rounded-t-3xl border-t border-[var(--divider)] bg-[var(--surface-container)] shadow-2xl lg:static lg:h-full lg:w-80 lg:shrink-0 lg:rounded-2xl lg:border lg:shadow-xs">
+    <aside className="folio-glass folio-scratchpad fixed inset-x-0 bottom-0 z-40 flex h-[44dvh] flex-col rounded-t-3xl border-t border-[var(--divider)] bg-[var(--surface-container)] shadow-2xl lg:static lg:h-full lg:w-80 lg:shrink-0 lg:rounded-2xl lg:border lg:shadow-xs">
       <div className="flex items-center justify-between border-b border-[var(--divider-subtle)] px-3.5 py-2.5">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
