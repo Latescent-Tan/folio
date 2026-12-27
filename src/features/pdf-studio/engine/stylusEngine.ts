@@ -13,7 +13,8 @@ const LS_PRESSURE_SENSITIVITY = 'folio_pressure_sensitivity_v1';
 const DB_PRESSURE_SENSITIVITY = 'pressureSensitivity';
 
 export const PALM_REJECTION_GRACE_MS = 300;
-export const PALM_CONTACT_THRESHOLD_PX = 34;
+export const PALM_CONTACT_THRESHOLD_PX = 56;
+export const PEN_HOVER_STALE_MS = 800;
 
 export function loadPressureSensitivity(): PressureSensitivity {
   try {
@@ -187,10 +188,11 @@ export function computePredictedTail(
 }
 
 /**
- * 平板硬件级智能防误触判断：
- * - 笔尖正在书写或悬停中：严格拦截一切非笔触控；
+ * 平板/手机硬件级智能防误触判断：
+ * - 笔尖正在书写或仍在有效悬浮期内：严格拦截一切非笔触控（悬浮超时自动自愈，防漏发 pointerleave 永久锁死）；
  * - 抬笔后的 300ms 宽限期内：拦截手指误触与掌压；
- * - 大面积手掌压屏（contactWidth 或 contactHeight >= 34px）：直接丢弃，不触发翻页跳动。
+ * - 大面积手掌压屏（contactWidth 或 contactHeight >= 56px）：仅在「手写笔优先」模式且存在真实触控笔上下文时拦截，
+ *   避免在手机端「触控均可写」模式或无笔场景下因普通指腹接触面积（Android 手机常达 34~60 CSS px）误杀书写！
  */
 export function shouldRejectTouchForPalm(params: {
   penActiveOrHover: boolean;
@@ -198,19 +200,106 @@ export function shouldRejectTouchForPalm(params: {
   nowMs: number;
   contactWidth?: number;
   contactHeight?: number;
+  stylusOnlyMode?: boolean;
+  hasDetectedStylus?: boolean;
+  lastPenEventMs?: number;
+  isPenStrokeActive?: boolean;
 }): boolean {
-  const { penActiveOrHover, lastPenUpMs, nowMs, contactWidth = 0, contactHeight = 0 } = params;
-  if (penActiveOrHover) return true;
-  if (lastPenUpMs > 0 && nowMs - lastPenUpMs <= PALM_REJECTION_GRACE_MS) {
+  const {
+    penActiveOrHover,
+    lastPenUpMs,
+    nowMs,
+    contactWidth = 0,
+    contactHeight = 0,
+    stylusOnlyMode = true,
+    hasDetectedStylus,
+    lastPenEventMs,
+    isPenStrokeActive = false,
+  } = params;
+
+  const effectivePenActive =
+    penActiveOrHover &&
+    (isPenStrokeActive ||
+      lastPenEventMs === undefined ||
+      lastPenEventMs <= 0 ||
+      nowMs - lastPenEventMs <= PEN_HOVER_STALE_MS);
+  if (effectivePenActive) return true;
+
+  if (lastPenUpMs > 0 && nowMs >= lastPenUpMs && nowMs - lastPenUpMs <= PALM_REJECTION_GRACE_MS) {
     return true;
   }
+
+  const inStylusContext = hasDetectedStylus ?? lastPenUpMs > 0;
   if (
-    contactWidth >= PALM_CONTACT_THRESHOLD_PX ||
-    contactHeight >= PALM_CONTACT_THRESHOLD_PX
+    stylusOnlyMode &&
+    inStylusContext &&
+    (contactWidth >= PALM_CONTACT_THRESHOLD_PX ||
+      contactHeight >= PALM_CONTACT_THRESHOLD_PX)
   ) {
     return true;
   }
   return false;
+}
+
+/**
+ * 安全提取高采样率 coalesced events：
+ * 部分 Android WebView / 合成事件下 getCoalescedEvents() 可能返回空数组 [] 或抛错，
+ * 此时必须回退为 [nativeEvent]，防止整段 move 采样点全部丢失。
+ */
+export function extractCoalescedPointerEvents<T extends PointerEvent>(nativeEvent: T): T[] {
+  try {
+    const fn = (nativeEvent as T & { getCoalescedEvents?: () => T[] }).getCoalescedEvents;
+    if (typeof fn === 'function') {
+      const list = fn.call(nativeEvent);
+      if (Array.isArray(list) && list.length > 0) {
+        return list;
+      }
+    }
+  } catch {
+    // 老 WebView 或合成事件异常时静默回退
+  }
+  return [nativeEvent];
+}
+
+/**
+ * 安全调用 setPointerCapture / releasePointerCapture：
+ * Android WebView 在快速切换或瞬时取消手势下可能抛出 NotFoundError / InvalidStateError，
+ * 绝不能让其打断 handlePointerDown 创建笔迹！
+ */
+export function safeSetPointerCapture(
+  el: Element | null | undefined,
+  pointerId: number,
+): void {
+  if (!el || typeof el.setPointerCapture !== 'function') return;
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // 忽略 WebView 瞬时 pointerId 失效异常
+  }
+}
+
+export function safeReleasePointerCapture(
+  el: Element | null | undefined,
+  pointerId: number,
+): void {
+  if (!el || typeof el.releasePointerCapture !== 'function') return;
+  try {
+    if (typeof el.hasPointerCapture === 'function' && !el.hasPointerCapture(pointerId)) {
+      return;
+    }
+    el.releasePointerCapture(pointerId);
+  } catch {
+    // 忽略已释放异常
+  }
+}
+
+/**
+ * 判断当前是否处于嵌入式 Android WebView 环境（Capacitor APK 等）。
+ */
+export function isEmbeddedAndroidWebView(
+  ua = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+): boolean {
+  return /;\s*wv\)/i.test(ua) || /\bVersion\/\d+\.\d+\s+Chrome\//i.test(ua);
 }
 
 /**
@@ -233,19 +322,26 @@ export function detectPointerStylusToggle(e: {
 
 /**
  * 按能力探测获取低延迟动态落笔层 2D 上下文：
- * 优先尝试 desynchronized: true，老 WebView 不支持时自动回退标准 2D 上下文。
+ * - 嵌入式 Android WebView 中透明叠加层（alpha: true）开启 desynchronized: true
+ *   在部分手机 GPU 合成器上会出现前景帧丢弃/空白问题，因此改用稳定标准 2D 透明上下文
+ *   （仍享受双层画布零静态重绘 + 240Hz coalesced + 1 帧预测锋）；
+ * - 桌面与标准浏览器继续优先尝试 desynchronized: true，老内核不支持时自动回退。
  */
 export function getLowLatency2dContext(
   canvas: HTMLCanvasElement,
+  options?: { preferDesynchronized?: boolean },
 ): CanvasRenderingContext2D | null {
-  try {
-    const lowLatency = canvas.getContext('2d', {
-      alpha: true,
-      desynchronized: true,
-    } as CanvasRenderingContext2DSettings);
-    if (lowLatency) return lowLatency;
-  } catch {
-    // 老内核不支持 desynchronized 参数时回退
+  const allowDesync = options?.preferDesynchronized ?? !isEmbeddedAndroidWebView();
+  if (allowDesync) {
+    try {
+      const lowLatency = canvas.getContext('2d', {
+        alpha: true,
+        desynchronized: true,
+      } as CanvasRenderingContext2DSettings);
+      if (lowLatency) return lowLatency;
+    } catch {
+      // 老内核不支持 desynchronized 参数时回退
+    }
   }
   return canvas.getContext('2d', { alpha: true });
 }

@@ -3,10 +3,16 @@ import {
   computePencilTiltAdjustment,
   computePredictedTail,
   detectPointerStylusToggle,
+  extractCoalescedPointerEvents,
+  getLowLatency2dContext,
+  isEmbeddedAndroidWebView,
   isRealHardwarePressure,
   mapHardwarePressure,
   PALM_CONTACT_THRESHOLD_PX,
   PALM_REJECTION_GRACE_MS,
+  PEN_HOVER_STALE_MS,
+  safeReleasePointerCapture,
+  safeSetPointerCapture,
   shouldRejectTouchForPalm,
 } from '../engine/stylusEngine';
 import {
@@ -107,6 +113,132 @@ describe('平板手写笔引擎：硬件压感曲线、倾角、预测锋与防�
         contactHeight: 20,
       }),
     ).toBe(true);
+  });
+
+  it('手机端「触控均可写」与无触控笔场景下，正常指腹/大拇指接触面积绝不被防误触误杀', () => {
+    // 手机端触控均可写：常见 40~72 CSS px 指腹/拇指应直接放行
+    expect(
+      shouldRejectTouchForPalm({
+        penActiveOrHover: false,
+        lastPenUpMs: 0,
+        nowMs: 1000,
+        contactWidth: 46,
+        contactHeight: 52,
+        stylusOnlyMode: false,
+        hasDetectedStylus: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRejectTouchForPalm({
+        penActiveOrHover: false,
+        lastPenUpMs: 1000,
+        nowMs: 5000,
+        contactWidth: 72,
+        contactHeight: 68,
+        stylusOnlyMode: false,
+        hasDetectedStylus: true,
+      }),
+    ).toBe(false);
+    // 手机端切到「手写笔优先」但从未检测到真实触控笔时，普通指腹滑动也不应被防误触吞掉
+    expect(
+      shouldRejectTouchForPalm({
+        penActiveOrHover: false,
+        lastPenUpMs: 0,
+        nowMs: 1000,
+        contactWidth: 48,
+        contactHeight: 48,
+        stylusOnlyMode: true,
+        hasDetectedStylus: false,
+      }),
+    ).toBe(false);
+    // 悬停标志超时未收到 pointerleave（如切后台/切页）时自动自愈，不永久锁死触控
+    expect(
+      shouldRejectTouchForPalm({
+        penActiveOrHover: true,
+        isPenStrokeActive: false,
+        lastPenEventMs: 1000,
+        lastPenUpMs: 0,
+        nowMs: 1000 + PEN_HOVER_STALE_MS + 50,
+        stylusOnlyMode: false,
+      }),
+    ).toBe(false);
+    // 若真实笔迹仍在书写中（isPenStrokeActive = true），持续拦截防误触
+    expect(
+      shouldRejectTouchForPalm({
+        penActiveOrHover: true,
+        isPenStrokeActive: true,
+        lastPenEventMs: 1000,
+        lastPenUpMs: 0,
+        nowMs: 1000 + PEN_HOVER_STALE_MS + 500,
+        stylusOnlyMode: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('getCoalescedEvents 返回空数组或抛错时安全回退当前事件，setPointerCapture 异常不阻断落笔', () => {
+    const emptyCoalescedEvent = {
+      clientX: 120,
+      clientY: 240,
+      getCoalescedEvents: () => [],
+    } as unknown as PointerEvent;
+    expect(extractCoalescedPointerEvents(emptyCoalescedEvent)).toEqual([emptyCoalescedEvent]);
+
+    const throwingEvent = {
+      clientX: 80,
+      clientY: 90,
+      getCoalescedEvents: () => {
+        throw new Error('NotSupported');
+      },
+    } as unknown as PointerEvent;
+    expect(extractCoalescedPointerEvents(throwingEvent)).toEqual([throwingEvent]);
+
+    const sub1 = { clientX: 10, clientY: 20 } as PointerEvent;
+    const sub2 = { clientX: 15, clientY: 25 } as PointerEvent;
+    const multiEvent = {
+      clientX: 15,
+      clientY: 25,
+      getCoalescedEvents: () => [sub1, sub2],
+    } as unknown as PointerEvent;
+    expect(extractCoalescedPointerEvents(multiEvent)).toEqual([sub1, sub2]);
+
+    const throwingEl = {
+      setPointerCapture: () => {
+        throw new Error('NotFoundError');
+      },
+      hasPointerCapture: () => true,
+      releasePointerCapture: () => {
+        throw new Error('InvalidStateError');
+      },
+    } as unknown as Element;
+    expect(() => safeSetPointerCapture(throwingEl, 7)).not.toThrow();
+    expect(() => safeReleasePointerCapture(throwingEl, 7)).not.toThrow();
+  });
+
+  it('Android WebView 下透明动态层禁用 desynchronized 以防合成空白，桌面端保持优先低延迟', () => {
+    expect(
+      isEmbeddedAndroidWebView(
+        'Mozilla/5.0 (Linux; Android 14; PHB110 Build/UKQ1; wv) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+      ),
+    ).toBe(true);
+    expect(
+      isEmbeddedAndroidWebView(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      ),
+    ).toBe(false);
+
+    const calls: Array<CanvasRenderingContext2DSettings | undefined> = [];
+    const mockCanvas = {
+      getContext: (_type: string, opts?: CanvasRenderingContext2DSettings) => {
+        calls.push(opts);
+        return {} as CanvasRenderingContext2D;
+      },
+    } as unknown as HTMLCanvasElement;
+
+    getLowLatency2dContext(mockCanvas, { preferDesynchronized: false });
+    expect(calls[0]).toEqual({ alpha: true });
+
+    getLowLatency2dContext(mockCanvas, { preferDesynchronized: true });
+    expect(calls[1]).toEqual({ alpha: true, desynchronized: true });
   });
 
   it('笔身键/橡皮端 PointerEvent 检测正确且诊断快照输出完整新字段', () => {

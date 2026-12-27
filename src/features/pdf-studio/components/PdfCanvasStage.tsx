@@ -19,8 +19,11 @@ import {
 import {
   computePredictedTail,
   detectPointerStylusToggle,
+  extractCoalescedPointerEvents,
   getLowLatency2dContext,
   isRealHardwarePressure,
+  safeReleasePointerCapture,
+  safeSetPointerCapture,
   shouldRejectTouchForPalm,
   type PressureSensitivity,
 } from '../engine/stylusEngine';
@@ -44,7 +47,9 @@ import {
   MULTI_TOUCH_CANCEL_WINDOW_MS,
   applyPanDelta,
   computeTwoFingerTransform,
+  pruneStaleTouchPointers,
   shouldCancelPendingStrokeForMultiTouch,
+  type TrackedTouchPointer,
   type TwoFingerState,
 } from '../engine/gestureController';
 import type { PdfToolMode } from './PdfToolbar';
@@ -86,9 +91,11 @@ interface PdfCanvasStageProps {
   isActive?: boolean;
   softPaperDim?: boolean;
   stylusOnlyMode: boolean;
+  hasDetectedStylus?: boolean;
   betaDiagnosticsEnabled?: boolean;
   onDiagnosticSample?: (sample: DiagnosticSamplePayload) => void;
   onStylusDetected?: () => void;
+  onStylusAutoSwitchToPen?: () => void;
   onStylusQuickToggle?: (keyCodeLabel: string) => void;
   onCapacitiveTouchEvent?: (event: {
     pointerType: string;
@@ -123,6 +130,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   const [isHandGrabbing, setIsHandGrabbing] = useState(false);
 
   const activeStrokeRef = useRef<VectorStroke | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
   const activeStrokeStartMsRef = useRef<number>(0);
   const strokeHadHwPressureRef = useRef<boolean>(false);
   const tiltSumRef = useRef<{ total: number; count: number }>({ total: 0, count: 0 });
@@ -138,7 +146,10 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   const liveRafRef = useRef<number | null>(null);
 
   // 硬件级防误触状态跟踪
+  const hasSeenStylusRef = useRef<boolean>(false);
   const penActiveOrHoverRef = useRef<boolean>(false);
+  const penStrokeActiveRef = useRef<boolean>(false);
+  const penLastEventMsRef = useRef<number>(0);
   const lastPenUpMsRef = useRef<number>(0);
   const lastDiagPushMsRef = useRef<number>(0);
   const hzWindowRef = useRef<{ startMs: number; count: number; hz: number }>({
@@ -168,7 +179,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   const eraserCursorRef = useRef<{ x: number; y: number; radius: number } | null>(null);
   const eraserChangedRef = useRef<boolean>(false);
 
-  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const touchPointersRef = useRef<Map<number, TrackedTouchPointer>>(new Map());
   const singlePanLastRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const pinchStateRef = useRef<TwoFingerState | null>(null);
   const suppressUntilAllTouchUpRef = useRef<boolean>(false);
@@ -292,6 +303,135 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     }
   };
 
+  const resetTransientInteractionState = (commitInProgress = false) => {
+    clearHoldTimer();
+    const pendingStroke = activeStrokeRef.current;
+    activeStrokeRef.current = null;
+    activePointerIdRef.current = null;
+    activeStrokeStartMsRef.current = 0;
+    predictedTailRef.current = [];
+    penActiveOrHoverRef.current = false;
+    penStrokeActiveRef.current = false;
+    hoverCursorRef.current = null;
+    touchPointersRef.current.clear();
+    pinchStateRef.current = null;
+    singlePanLastRef.current = null;
+    suppressUntilAllTouchUpRef.current = false;
+    touchGestureStartRef.current = null;
+    eraserDirtyRef.current = null;
+    eraserLastPtRef.current = null;
+    eraserCursorRef.current = null;
+    eraserChangedRef.current = false;
+    tapeStartRef.current = null;
+    cropStartRef.current = null;
+    cropRectRef.current = null;
+    lassoPolyRef.current = [];
+    lassoDragRef.current = null;
+    setIsHandGrabbing(false);
+
+    if (commitInProgress && pendingStroke && pendingStroke.points.length > 0) {
+      commitActiveStroke(pendingStroke);
+      return;
+    }
+    flushLive();
+    redrawStatic();
+  };
+
+  const resetTransientInteractionRef = useRef(resetTransientInteractionState);
+  resetTransientInteractionRef.current = resetTransientInteractionState;
+  const redrawAllRef = useRef(() => {
+    redrawStatic();
+    flushLive();
+  });
+  redrawAllRef.current = () => {
+    redrawStatic();
+    flushLive();
+  };
+
+  // 切页保活隐藏 / 切工具 / 切换触控模式时清理瞬时手势锁，彻底杜绝状态残留导致写不出字
+  useEffect(() => {
+    if (props.isActive === false) {
+      resetTransientInteractionRef.current(false);
+    }
+  }, [props.isActive]);
+
+  useEffect(() => {
+    if (!activeStrokeRef.current) {
+      touchPointersRef.current.clear();
+      pinchStateRef.current = null;
+      singlePanLastRef.current = null;
+      suppressUntilAllTouchUpRef.current = false;
+    }
+    if (!penStrokeActiveRef.current) {
+      penActiveOrHoverRef.current = false;
+    }
+    setIsHandGrabbing(false);
+  }, [props.tool, props.stylusOnlyMode]);
+
+  // 全局兜底监听（冒泡阶段，确保在 React 画布 onPointerUp 之后执行）：
+  // 捕获划出画布的 pointerup/pointercancel 与切后台 blur/visibilitychange
+  useEffect(() => {
+    const onGlobalPointerEnd = (ev: PointerEvent) => {
+      if (ev.pointerType === 'pen' && !penStrokeActiveRef.current) {
+        penActiveOrHoverRef.current = false;
+        lastPenUpMsRef.current = performance.now();
+      }
+      if (ev.pointerType === 'touch' && touchPointersRef.current.has(ev.pointerId)) {
+        touchPointersRef.current.delete(ev.pointerId);
+        if (touchPointersRef.current.size < 2) {
+          pinchStateRef.current = null;
+        }
+        if (singlePanLastRef.current?.pointerId === ev.pointerId) {
+          singlePanLastRef.current = null;
+        }
+        if (touchPointersRef.current.size === 0) {
+          suppressUntilAllTouchUpRef.current = false;
+        }
+      }
+      if (activePointerIdRef.current === ev.pointerId) {
+        resetTransientInteractionRef.current(true);
+      }
+    };
+    const onVisibilityOrBlur = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
+      resetTransientInteractionRef.current(true);
+    };
+    const onWindowBlur = () => {
+      resetTransientInteractionRef.current(true);
+    };
+
+    window.addEventListener('pointerup', onGlobalPointerEnd, false);
+    window.addEventListener('pointercancel', onGlobalPointerEnd, false);
+    window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityOrBlur);
+    return () => {
+      window.removeEventListener('pointerup', onGlobalPointerEnd, false);
+      window.removeEventListener('pointercancel', onGlobalPointerEnd, false);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityOrBlur);
+    };
+  }, []);
+
+  // 监听画布从隐藏（0×0）恢复可见尺寸，确保静态层与动态层及时同步尺寸与重绘
+  useEffect(() => {
+    const canvas = liveCanvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return undefined;
+    let lastW = 0;
+    let lastH = 0;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const w = entry?.contentRect?.width ?? 0;
+      const h = entry?.contentRect?.height ?? 0;
+      if (w > 1 && h > 1 && (Math.abs(w - lastW) > 1 || Math.abs(h - lastH) > 1)) {
+        lastW = w;
+        lastH = h;
+        redrawAllRef.current();
+      }
+    });
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
+
   const pushThrottledDiag = (
     pointerType: string,
     pressure: number,
@@ -342,10 +482,13 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const now = performance.now();
+    let effectiveTool = props.tool;
 
     if (e.pointerType === 'pen') {
+      hasSeenStylusRef.current = true;
       props.onStylusDetected?.();
       penActiveOrHoverRef.current = true;
+      penLastEventMsRef.current = now;
       hoverCursorRef.current = null;
       const btnToggle = detectPointerStylusToggle(e);
       if (btnToggle && props.onStylusQuickToggle) {
@@ -360,19 +503,25 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
           multiTouch: false,
         });
       }
+      // 真实主动触控笔落屏时，若当前停留在抓手模式，自动切入书写笔立即落墨
+      if (effectiveTool === 'hand') {
+        effectiveTool = 'pen';
+        props.onStylusAutoSwitchToPen?.();
+      }
     }
 
     pushThrottledDiag(
       e.pointerType,
       e.pressure,
-      e.nativeEvent.getCoalescedEvents?.()?.length ?? 1,
+      extractCoalescedPointerEvents(e.nativeEvent).length,
       e.tiltX || 0,
       e.tiltY || 0,
       now,
     );
 
     if (e.pointerType === 'touch') {
-      // 平板硬件级防误触：笔悬停/落笔中、抬笔 300ms 宽限期、大面积掌压 >= 34px 一律直接丢弃！
+      // 平板/手机智能防误触：笔落笔/有效悬浮中、抬笔 300ms 宽限期、以及有笔上下文且开启「手写笔优先」时的大面积掌压才拦截；
+      // 手机端「触控均可写」模式或无笔场景绝不因指腹面积误杀正常书写！
       if (
         shouldRejectTouchForPalm({
           penActiveOrHover: penActiveOrHoverRef.current,
@@ -380,6 +529,10 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
           nowMs: now,
           contactWidth: e.width,
           contactHeight: e.height,
+          stylusOnlyMode: props.stylusOnlyMode,
+          hasDetectedStylus: Boolean(props.hasDetectedStylus || hasSeenStylusRef.current),
+          lastPenEventMs: penLastEventMsRef.current,
+          isPenStrokeActive: penStrokeActiveRef.current,
         })
       ) {
         if (props.betaDiagnosticsEnabled && props.onDiagnosticSample) {
@@ -388,12 +541,33 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         return;
       }
 
-      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // 清理残留幽灵触控点（例如上一次双指/边缘划出漏发 pointerup），防止永久锁死在多指抑制态
+      const pruned = pruneStaleTouchPointers(touchPointersRef.current, {
+        pointerId: e.pointerId,
+        isPrimary: e.isPrimary,
+        nowMs: now,
+      });
+      if (pruned || touchPointersRef.current.size === 0) {
+        if (touchPointersRef.current.size < 2) {
+          pinchStateRef.current = null;
+        }
+        if (touchPointersRef.current.size === 0) {
+          suppressUntilAllTouchUpRef.current = false;
+        }
+      }
+
+      touchPointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        isPrimary: e.isPrimary,
+        lastSeenMs: now,
+      });
       if (touchPointersRef.current.size >= 2) {
+        safeSetPointerCapture(e.currentTarget, e.pointerId);
         if (touchGestureStartRef.current) touchGestureStartRef.current.multiTouch = true;
         clearHoldTimer();
         const cancelPending =
-          props.tool === 'hand' ||
+          effectiveTool === 'hand' ||
           shouldCancelPendingStrokeForMultiTouch(
             activeStrokeStartMsRef.current,
             now,
@@ -401,6 +575,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
           );
         if (cancelPending) {
           activeStrokeRef.current = null;
+          activePointerIdRef.current = null;
           predictedTailRef.current = [];
           eraserDirtyRef.current = null;
           eraserLastPtRef.current = null;
@@ -416,6 +591,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         } else if (activeStrokeRef.current && activeStrokeRef.current.points.length > 0) {
           const finished = activeStrokeRef.current;
           activeStrokeRef.current = null;
+          activePointerIdRef.current = null;
           commitActiveStroke(finished);
         }
         activeStrokeStartMsRef.current = 0;
@@ -439,30 +615,36 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         pressure: e.pressure,
         multiTouch: false,
       };
-      if (props.tool === 'hand' || !shouldAllowWriting(e.pointerType, props.stylusOnlyMode)) {
+      if (effectiveTool === 'hand' || !shouldAllowWriting(e.pointerType, props.stylusOnlyMode)) {
         singlePanLastRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-        e.currentTarget.setPointerCapture(e.pointerId);
+        safeSetPointerCapture(e.currentTarget, e.pointerId);
         return;
       }
     }
 
-    if (props.tool === 'hand') {
+    if (effectiveTool === 'hand') {
       singlePanLastRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
       setIsHandGrabbing(true);
-      e.currentTarget.setPointerCapture(e.pointerId);
+      safeSetPointerCapture(e.currentTarget, e.pointerId);
       return;
     }
 
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeSetPointerCapture(e.currentTarget, e.pointerId);
+    ensureCanvasSize(liveCanvasRef.current);
     const pt = toLogical(e.clientX, e.clientY);
+    activePointerIdRef.current = e.pointerId;
     activeStrokeStartMsRef.current = now;
+    if (e.pointerType === 'pen') {
+      penStrokeActiveRef.current = true;
+    }
 
-    if (props.tool === 'text') {
+    if (effectiveTool === 'text') {
+      activePointerIdRef.current = null;
       props.onAddTextBoxAt(pt.x, pt.y);
       return;
     }
 
-    if (props.tool === 'eraser') {
+    if (effectiveTool === 'eraser') {
       const radiusLogical = props.eraserSize / 2 / props.scale;
       eraserDirtyRef.current = props.strokes;
       eraserLastPtRef.current = pt;
@@ -485,7 +667,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       return;
     }
 
-    if (props.tool === 'tape') {
+    if (effectiveTool === 'tape') {
       const hitIdx = props.tapes.findIndex(
         (t) =>
           props.layerVisibility[t.layerId] &&
@@ -495,6 +677,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
           pt.y <= t.y + t.height,
       );
       if (hitIdx >= 0) {
+        activePointerIdRef.current = null;
         const next = props.tapes.map((t, idx) =>
           idx === hitIdx ? { ...t, revealed: !t.revealed } : t,
         );
@@ -506,14 +689,14 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       return;
     }
 
-    if (props.tool === 'ai_crop') {
+    if (effectiveTool === 'ai_crop') {
       cropStartRef.current = pt;
       cropRectRef.current = { x: pt.x, y: pt.y, width: 1, height: 1 };
       scheduleLive();
       return;
     }
 
-    if (props.tool === 'lasso') {
+    if (effectiveTool === 'lasso') {
       const bounds = getStrokesBounds(props.strokes, props.selectedStrokeIds);
       if (bounds) {
         if (Math.hypot(pt.x - bounds.maxX, pt.y - bounds.maxY) <= 14 / props.scale) {
@@ -596,8 +779,10 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
 
     // 手写笔悬浮笔尖预览（未按下 buttons === 0）
     if (e.pointerType === 'pen' && e.buttons === 0 && !activeStrokeRef.current) {
+      hasSeenStylusRef.current = true;
       props.onStylusDetected?.();
       penActiveOrHoverRef.current = true;
+      penLastEventMsRef.current = now;
       const lp = toLogical(e.clientX, e.clientY);
       if (props.tool === 'eraser') {
         eraserCursorRef.current = { x: lp.x, y: lp.y, radius: props.eraserSize / 2 / props.scale };
@@ -616,8 +801,18 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       return;
     }
 
+    if (e.pointerType === 'pen') {
+      penLastEventMsRef.current = now;
+    }
+
     if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
-      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const prevTracked = touchPointersRef.current.get(e.pointerId);
+      touchPointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        isPrimary: prevTracked?.isPrimary ?? e.isPrimary,
+        lastSeenMs: now,
+      });
       if (touchPointersRef.current.size >= 2 && pinchStateRef.current) {
         const pts = [...touchPointersRef.current.values()];
         const currDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -647,7 +842,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       }
     }
 
-    if (props.tool === 'hand') {
+    if (props.tool === 'hand' && !activeStrokeRef.current) {
       if (singlePanLastRef.current && singlePanLastRef.current.pointerId === e.pointerId) {
         applyPanDelta(
           props.scrollContainerRef.current,
@@ -656,6 +851,11 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         );
         singlePanLastRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
       }
+      return;
+    }
+
+    // 多指针隔离：若已有活跃落笔/擦除/框选指针，忽略其他非本指针的 stray move
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) {
       return;
     }
 
@@ -744,8 +944,8 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     const active = activeStrokeRef.current;
     if (!active) return;
 
-    // 240Hz 高采样率 coalesced events（老内核判空回退单点）
-    const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
+    // 240Hz 高采样率 coalesced events（老内核判空或返回 [] 时安全回退单点）
+    const events = extractCoalescedPointerEvents(e.nativeEvent);
     pushThrottledDiag(
       e.pointerType,
       e.pressure,
@@ -812,11 +1012,16 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     clearHoldTimer();
     const now = performance.now();
+    safeReleasePointerCapture(e.currentTarget, e.pointerId);
 
     if (e.pointerType === 'pen') {
       penActiveOrHoverRef.current = false;
+      penStrokeActiveRef.current = false;
       lastPenUpMsRef.current = now;
     }
+
+    const isMatchingActivePointer =
+      activePointerIdRef.current === null || activePointerIdRef.current === e.pointerId;
 
     if (e.pointerType === 'touch') {
       touchPointersRef.current.delete(e.pointerId);
@@ -842,16 +1047,22 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       if (touchPointersRef.current.size === 0 && suppressUntilAllTouchUpRef.current) {
         suppressUntilAllTouchUpRef.current = false;
         activeStrokeStartMsRef.current = 0;
-        return;
+        if (!activeStrokeRef.current) return;
       }
-      if (suppressUntilAllTouchUpRef.current) return;
-      if (props.tool === 'hand' || props.stylusOnlyMode) {
+      if (suppressUntilAllTouchUpRef.current && !activeStrokeRef.current) return;
+      // 若本指针没有已开始的活动笔迹且处于抓手/手写笔优先，直接结束
+      if ((props.tool === 'hand' || props.stylusOnlyMode) && !activeStrokeRef.current) {
         activeStrokeStartMsRef.current = 0;
         return;
       }
     }
 
-    if (props.tool === 'hand') {
+    if (!isMatchingActivePointer) {
+      return;
+    }
+    activePointerIdRef.current = null;
+
+    if (props.tool === 'hand' && !activeStrokeRef.current) {
       singlePanLastRef.current = null;
       setIsHandGrabbing(false);
       activeStrokeStartMsRef.current = 0;
@@ -942,7 +1153,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   };
 
   const handlePointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'pen') {
+    if (e.pointerType === 'pen' && !penStrokeActiveRef.current) {
       penActiveOrHoverRef.current = false;
       hoverCursorRef.current = null;
     }
@@ -950,6 +1161,18 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       eraserCursorRef.current = null;
     }
     scheduleLive();
+  };
+
+  const handleLostPointerCapture = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.delete(e.pointerId);
+      if (touchPointersRef.current.size < 2) pinchStateRef.current = null;
+      if (singlePanLastRef.current?.pointerId === e.pointerId) singlePanLastRef.current = null;
+      if (touchPointersRef.current.size === 0) suppressUntilAllTouchUpRef.current = false;
+    }
+    if (activePointerIdRef.current === e.pointerId) {
+      handlePointerUp(e);
+    }
   };
 
   const cursorClass =
@@ -1012,7 +1235,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         className="pointer-events-none absolute top-0 left-0 z-10 block"
       />
 
-      {/* 顶层极速动态落笔层（优先 desynchronized: true） */}
+      {/* 顶层极速动态落笔层 */}
       <canvas
         ref={liveCanvasRef}
         data-testid="live-ink-canvas"
@@ -1020,9 +1243,19 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onLostPointerCapture={handleLostPointerCapture}
         onPointerLeave={handlePointerLeave}
-        style={{ width: displayW, height: displayH, touchAction: 'none', zIndex: 15 }}
-        className={`relative block ${cursorClass}`}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{
+          width: displayW,
+          height: displayH,
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          zIndex: 15,
+        }}
+        className={`relative block select-none ${cursorClass}`}
       />
 
       <div className="pointer-events-none absolute top-0 right-0 bottom-0 left-0 z-20">
