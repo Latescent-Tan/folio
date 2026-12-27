@@ -24,7 +24,10 @@ import {
 import {
   computeTwoFingerTransform,
   getDefaultPdfTool,
+  pruneStaleTouchPointers,
   shouldCancelPendingStrokeForMultiTouch,
+  STALE_TOUCH_POINTER_MS,
+  type TrackedTouchPointer,
 } from '../engine/gestureController';
 import {
   applyEraserSweep,
@@ -341,6 +344,36 @@ describe('阶段二：文档批注抓手翻页、120ms 防误触黑点与双指�
 
     const clampedMax = computeTwoFingerTransform(start, { dist: 500, midX: 100, midY: 200 });
     expect(clampedMax.nextScale).toBe(2.6);
+  });
+
+  it('双指漏发 pointerup 残留幽灵 pointerId 时，新一轮单指主触控自动清理避免永久锁死', () => {
+    const map = new Map<number, TrackedTouchPointer>();
+    // 场景 1：正常双指捏合（第一指 primary，50ms 后第二指 non-primary），绝不误删第一指
+    map.set(1, { x: 100, y: 200, isPrimary: true, lastSeenMs: 1000 });
+    expect(
+      pruneStaleTouchPointers(map, { pointerId: 2, isPrimary: false, nowMs: 1050 }),
+    ).toBe(false);
+    expect(map.has(1)).toBe(true);
+
+    // 场景 2：上一轮主指漏发 pointerup，新一轮单指落屏（isPrimary: true）立即清理旧主指
+    const prunedDupPrimary = pruneStaleTouchPointers(map, {
+      pointerId: 3,
+      isPrimary: true,
+      nowMs: 1200,
+    });
+    expect(prunedDupPrimary).toBe(true);
+    expect(map.has(1)).toBe(false);
+
+    // 场景 3：副指残留超时未更新，新一轮单指落屏自动清理
+    map.clear();
+    map.set(2, { x: 180, y: 260, isPrimary: false, lastSeenMs: 1000 });
+    const prunedExpired = pruneStaleTouchPointers(map, {
+      pointerId: 4,
+      isPrimary: true,
+      nowMs: 1000 + STALE_TOUCH_POINTER_MS + 100,
+    });
+    expect(prunedExpired).toBe(true);
+    expect(map.size).toBe(0);
   });
 });
 

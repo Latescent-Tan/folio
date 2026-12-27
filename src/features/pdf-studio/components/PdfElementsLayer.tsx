@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Lock, Trash2, Unlock } from 'lucide-react';
 import type { LayerVisibility, PageOverlayElement } from '../../../db/types';
 import { computeElementSnap, type SnapGuide } from '../engine/snapUtils';
+import { safeSetPointerCapture } from '../engine/stylusEngine';
 
 interface PdfElementsLayerProps {
   elements: PageOverlayElement[];
@@ -61,7 +62,7 @@ export function PdfElementsLayer({
     }
     e.stopPropagation();
     onSelect(el.id);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeSetPointerCapture(e.currentTarget, e.pointerId);
     dragStateRef.current = {
       id: el.id,
       mode,

@@ -22,6 +22,11 @@ import {
 import { ColorPickerPopover } from './ColorPickerPopover';
 import { applyEraserSweep } from '../engine/lassoUtils';
 import { renderStrokeToCanvas } from '../engine/canvasRender';
+import {
+  extractCoalescedPointerEvents,
+  safeReleasePointerCapture,
+  safeSetPointerCapture,
+} from '../engine/stylusEngine';
 
 interface PageScratchpadDrawerProps {
   open: boolean;
@@ -153,7 +158,7 @@ export function PageScratchpadDrawer({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (stylusOnlyMode && e.pointerType === 'touch') return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeSetPointerCapture(e.currentTarget, e.pointerId);
     const { x, y } = getLocalPoint(e);
     const now = performance.now();
 
@@ -203,7 +208,7 @@ export function PageScratchpadDrawer({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (stylusOnlyMode && e.pointerType === 'touch') return;
-    const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
+    const events = extractCoalescedPointerEvents(e.nativeEvent);
     const rect = canvasRef.current!.getBoundingClientRect();
 
     if (tool === 'eraser' && eraserDirtyRef.current) {
@@ -252,7 +257,8 @@ export function PageScratchpadDrawer({
     redraw(active);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e) safeReleasePointerCapture(e.currentTarget, e.pointerId);
     if (tool === 'eraser' && eraserDirtyRef.current) {
       const next = eraserDirtyRef.current;
       const changed = eraserChangedRef.current;
@@ -408,8 +414,14 @@ export function PageScratchpadDrawer({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          style={{ touchAction: 'none' }}
-          className="h-full w-full cursor-crosshair"
+          onContextMenu={(e) => e.preventDefault()}
+          style={{
+            touchAction: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
+          }}
+          className="h-full w-full cursor-crosshair select-none"
         />
       </div>
 

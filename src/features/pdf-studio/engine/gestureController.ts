@@ -8,6 +8,38 @@
 
 export const MULTI_TOUCH_CANCEL_WINDOW_MS = 120;
 export const PINCH_ZOOM_DEADZONE_PX = 6;
+export const STALE_TOUCH_POINTER_MS = 1500;
+
+export interface TrackedTouchPointer {
+  x: number;
+  y: number;
+  isPrimary: boolean;
+  lastSeenMs: number;
+}
+
+/**
+ * 清理因漏发 pointerup / pointercancel（例如手指划出画布、系统手势拦截、切页保活或切后台）
+ * 而残留在 Map 中的幽灵触控点，防止双指状态与 suppressUntilAllTouchUp 永久锁死。
+ */
+export function pruneStaleTouchPointers(
+  pointers: Map<number, TrackedTouchPointer>,
+  incoming: { pointerId: number; isPrimary: boolean; nowMs: number },
+  staleMs = STALE_TOUCH_POINTER_MS,
+): boolean {
+  let pruned = false;
+  for (const [id, info] of pointers.entries()) {
+    if (id === incoming.pointerId) continue;
+    const isDuplicatePrimary = incoming.isPrimary && info.isPrimary;
+    const isExpiredOnNewPrimary =
+      incoming.isPrimary && incoming.nowMs - info.lastSeenMs > staleMs;
+    const isSeverelyStale = incoming.nowMs - info.lastSeenMs > staleMs * 4;
+    if (isDuplicatePrimary || isExpiredOnNewPrimary || isSeverelyStale) {
+      pointers.delete(id);
+      pruned = true;
+    }
+  }
+  return pruned;
+}
 
 export function getDefaultPdfTool(
   viewportWidth: number,

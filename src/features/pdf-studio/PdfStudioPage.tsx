@@ -161,6 +161,7 @@ export function PdfStudioPage({
 
   // 工具状态（手机窄屏或未检测到触控笔时默认进入「抓手翻页」模式）
   const hasDetectedStylusRef = useRef(false);
+  const [hasDetectedStylus, setHasDetectedStylus] = useState(false);
   const [tool, setTool] = useState<PdfToolMode>(() =>
     typeof window !== 'undefined' ? getDefaultPdfTool(window.innerWidth, false) : 'hand',
   );
@@ -214,12 +215,19 @@ export function PdfStudioPage({
   };
 
   const handleToggleStylusOnlyManual = (next: boolean) => {
-    if (!next) userManuallyDisabledStylusOnlyRef.current = true;
+    if (!next) {
+      userManuallyDisabledStylusOnlyRef.current = true;
+      // 手机端默认停留在抓手模式；用户主动切换到「触控均可写」时自动进入书写笔，避免切完模式仍只能拖页写不出字
+      setTool((prev) => (prev === 'hand' ? 'pen' : prev));
+    } else {
+      userManuallyDisabledStylusOnlyRef.current = false;
+    }
     setStylusOnlyMode(next);
   };
 
   const handleStylusDetected = () => {
     hasDetectedStylusRef.current = true;
+    setHasDetectedStylus(true);
     if (!stylusOnlyMode && !userManuallyDisabledStylusOnlyRef.current) {
       setStylusOnlyMode(true);
       if (!autoPalmToastShownRef.current) {
@@ -1393,7 +1401,7 @@ export function PdfStudioPage({
             <button
               type="button"
               onClick={() => {
-                setStylusOnlyMode(false);
+                handleToggleStylusOnlyManual(false);
                 setCapState((prev) => ({
                   ...prev,
                   shortTouchCount: 0,
@@ -1495,14 +1503,19 @@ export function PdfStudioPage({
               eraserMode={eraserMode}
               isActive={isActive}
               stylusOnlyMode={stylusOnlyMode}
+              hasDetectedStylus={hasDetectedStylus}
               betaDiagnosticsEnabled={betaDiagnosticsEnabled}
               onDiagnosticSample={(sample) =>
                 setDiagSnapshot((prev) => updatePenDiagnosticSnapshot(prev, sample))
               }
               onStylusDetected={handleStylusDetected}
+              onStylusAutoSwitchToPen={() => setTool('pen')}
               onStylusQuickToggle={handleStylusQuickToggle}
               onCapacitiveTouchEvent={(ev) => {
-                if (ev.pointerType === 'pen') hasDetectedStylusRef.current = true;
+                if (ev.pointerType === 'pen') {
+                  hasDetectedStylusRef.current = true;
+                  setHasDetectedStylus(true);
+                }
                 setCapState((prev) =>
                   feedCapacitiveTouchCheck(prev, { ...ev, stylusOnlyMode }),
                 );
