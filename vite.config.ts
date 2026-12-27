@@ -217,6 +217,7 @@ function legacyWebViewCssCompatPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE || './',
   plugins: [react(), tailwindcss(), copyPdfjsAssetsPlugin(), legacyWebViewCssCompatPlugin()],
   define: {
     __APP_VERSION_NAME__: JSON.stringify(BUILD_META.appVersionName),

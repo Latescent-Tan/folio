@@ -91,6 +91,6 @@ describe('老安卓 WebView 70+ 深度兼容层', () => {
       'utf-8',
     );
     expect(renderer).toContain("from 'pdfjs-dist/legacy/build/pdf.mjs'");
-    expect(renderer).toContain("'/pdfjs/pdf.worker.compat.mjs'");
+    expect(renderer).toContain('pdf.worker.compat.mjs');
   });
 });

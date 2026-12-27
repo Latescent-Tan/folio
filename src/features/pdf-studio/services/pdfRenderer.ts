@@ -5,8 +5,9 @@ import {
   type RenderTask,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-// 指向构建时经 esbuild(chrome70) 转译并注入 ES2018 Polyfill 的本地离线 Worker
-GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';
+// 指向构建时经 esbuild(chrome70) 转译并注入 ES2018 Polyfill 的本地离线 Worker（兼容子路径部署）
+const PDFJS_ASSET_BASE = `${import.meta.env.BASE_URL || './'}pdfjs/`;
+GlobalWorkerOptions.workerSrc = `${PDFJS_ASSET_BASE}pdf.worker.compat.mjs`;
 
 /**
  * 打开本地 PDF Blob：
@@ -18,9 +19,9 @@ export async function openPdfDocument(blob: Blob): Promise<PDFDocumentProxy> {
   const data = new Uint8Array(buffer);
   const loadingTask = getDocument({
     data,
-    cMapUrl: '/pdfjs/cmaps/',
+    cMapUrl: `${PDFJS_ASSET_BASE}cmaps/`,
     cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/',
+    standardFontDataUrl: `${PDFJS_ASSET_BASE}standard_fonts/`,
   });
   return loadingTask.promise;
 }
