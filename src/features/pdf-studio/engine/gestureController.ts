@@ -3,7 +3,7 @@
  * - 手机窄屏或未检测到触控笔时，打开文档默认进入「抓手翻页」模式
  * - 「手指均可写」下双指落屏时，120ms 内误触起笔/擦除立即丢弃防黑点
  * - 双指捏合缩放带 6px 死区防滚屏抖动
- * - 滚动优先驱动内部滚动容器，未消化的垂直残余自动透传给 window，解决手机端翻不动问题
+ * - 滚动优先驱动内部滚动容器，剩余垂直位移交给当前文档页
  */
 
 export const MULTI_TOUCH_CANCEL_WINDOW_MS = 120;
@@ -107,7 +107,7 @@ export function computeTwoFingerTransform(
 
 /**
  * 将手指移动位移转换为滚动增量（moveDeltaX = currX - prevX）：
- * 先驱动 scroller 内部滚动，若内部容器已到顶/底或不可滚动，把垂直残余透传给 window.scrollBy。
+ * 先驱动 scroller 内部滚动。外层应用锁定了窗口，竖向滚动实际发生在保活的标签页中。
  */
 export function applyPanDelta(
   scroller: HTMLElement | null,
@@ -132,8 +132,13 @@ export function applyPanDelta(
     }
   }
 
-  if (Math.abs(remainingY) > 0.25 && typeof window !== 'undefined') {
-    window.scrollBy({ top: remainingY, left: 0, behavior: 'auto' });
+  if (Math.abs(remainingY) > 0.25) {
+    const panel = scroller?.closest<HTMLElement>('[data-tab-panel]');
+    if (panel) {
+      panel.scrollTop += remainingY;
+    } else if (typeof window !== 'undefined') {
+      window.scrollBy({ top: remainingY, left: 0, behavior: 'auto' });
+    }
   }
 
   return { remainingY };

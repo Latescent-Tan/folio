@@ -8,7 +8,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { SystemBars } from '../platform/windowInsets';
 import { db } from '../db/database';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -21,12 +22,6 @@ export const THEME_BG_COLORS: Record<ResolvedTheme, string> = {
   light: '#FFFFFF',
   dark: '#131314',
 };
-
-interface SystemBarsPlugin {
-  setStyle(options: { dark: boolean; color: string }): Promise<void>;
-}
-
-const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars');
 
 export function isValidThemeMode(value: unknown): value is ThemeMode {
   return value === 'system' || value === 'light' || value === 'dark';

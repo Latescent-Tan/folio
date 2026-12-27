@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Activity,
@@ -39,6 +40,8 @@ import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { registerBackHandler } from '../../platform/backHandler';
 import { SettingsPage } from '../settings/SettingsPage';
 import { SyncPage } from '../sync/SyncPage';
+import { OfflineSettings } from './OfflineSettings';
+import { GlassSettingsCard } from './GlassSettingsCard';
 
 export type MoreSubView = 'home' | 'api' | 'sync';
 type MoreSectionId = 'appearance' | 'language' | 'api' | 'sync' | 'about';
@@ -156,20 +159,25 @@ export function MorePage({
 
   return (
     <div
-      className={`mx-auto min-w-0 space-y-4 ${
+      className={`folio-more mx-auto min-w-0 space-y-4 ${
         isLandscapeWide ? 'max-w-6xl' : 'max-w-3xl'
       }`}
     >
       {/* 统一 Hero（竖屏进入 API/云端二级子页时隐藏以留出操作空间） */}
-      {(isLandscapeWide || subView === 'home') && (
-        <PageHero
-          logoIdPrefix="folio-hero-more"
-          prefix={t('more.heroPrefix')}
-          highlight={t('more.heroHighlight')}
-          suffix={t('more.heroSuffix')}
-          subtitle={t('app.tagline')}
-        />
-      )}
+      {(isLandscapeWide || subView === 'home') && (Capacitor.isNativePlatform() ? (
+          <PageHero
+            logoIdPrefix="folio-hero-more"
+            prefix={t('more.heroPrefix')}
+            highlight={t('more.heroHighlight')}
+            suffix={t('more.heroSuffix')}
+            subtitle={t('app.tagline')}
+          />
+        ) : (
+          <div className="folio-settings-title">
+            <h1>{t('more.title')}</h1>
+            <FolioLogo variant="compact" idPrefix="folio-preferences-mark" className="h-11 w-11" />
+          </div>
+        ))}
 
       {/* 竖屏二级子页顶部返回栏（横屏通过左侧设置导航直切，无需来回跳） */}
       {!isLandscapeWide && subView !== 'home' && (
@@ -194,7 +202,7 @@ export function MorePage({
           aria-label={t('more.title')}
           className={
             isLandscapeWide
-              ? 'sticky top-0 flex w-56 shrink-0 flex-col gap-1 rounded-3xl bg-[var(--surface-container)] p-2.5'
+              ? 'folio-card sticky top-0 flex w-56 shrink-0 flex-col gap-1 rounded-3xl bg-[var(--surface-container)] p-2.5'
               : 'hidden'
           }
         >
@@ -233,7 +241,7 @@ export function MorePage({
         <section
           className={
             showHomeCard('appearance')
-              ? 'm3-card-stagger rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
+              ? 'folio-appearance folio-card m3-card-stagger rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
               : 'hidden'
           }
           style={{ '--stagger-i': 0 } as React.CSSProperties}
@@ -254,7 +262,8 @@ export function MorePage({
           </div>
 
           <div
-            className="mt-3.5 grid grid-cols-3 gap-1 rounded-full bg-[var(--surface-hover)] p-1"
+            className="folio-segment mt-3.5 grid grid-cols-3 gap-1 rounded-full bg-[var(--surface-hover)] p-1"
+            style={{ '--choice': themeOptions.findIndex(o => o.id === themeMode) } as React.CSSProperties}
             role="radiogroup"
             aria-label={t('theme.sectionTitle')}
           >
@@ -285,11 +294,13 @@ export function MorePage({
           </p>
         </section>
 
+        {showHomeCard('appearance') && <GlassSettingsCard />}
+
         {/* ② 语言设置 */}
         <section
           className={
             showHomeCard('language')
-              ? 'm3-card-stagger rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
+              ? 'folio-language folio-card m3-card-stagger rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
               : 'hidden'
           }
           style={{ '--stagger-i': 1 } as React.CSSProperties}
@@ -350,7 +361,7 @@ export function MorePage({
         <section
           className={
             !isLandscapeWide || activeDesktopSection === 'appearance'
-              ? 'm3-card-stagger space-y-3 rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
+              ? 'folio-card m3-card-stagger space-y-3 rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
               : 'hidden'
           }
           style={{ '--stagger-i': 2 } as React.CSSProperties}
@@ -441,11 +452,15 @@ export function MorePage({
           </div>
         </section>
 
+        <div className={showHomeCard('appearance') ? '' : 'hidden'}>
+          <OfflineSettings />
+        </div>
+
         {/* ④ 版本与系统要求 */}
         <section
           className={
             showHomeCard('about')
-              ? 'm3-card-stagger rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
+              ? 'folio-card m3-card-stagger rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
               : 'hidden'
           }
           style={{ '--stagger-i': 3 } as React.CSSProperties}
@@ -458,6 +473,12 @@ export function MorePage({
           </div>
 
           <dl className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+            <div className="rounded-2xl bg-[var(--surface-base)]/80 px-3.5 py-2.5 sm:col-span-2">
+              <dt className="text-[11px] text-[var(--text-tertiary)]">iOS / iPadOS</dt>
+              <dd className="mt-0.5 break-words font-medium text-[var(--text-primary)]">
+                {t('more.iosWeb')}
+              </dd>
+            </div>
             <div className="rounded-2xl bg-[var(--surface-base)]/80 px-3.5 py-2.5">
               <dt className="text-[11px] text-[var(--text-tertiary)]">{t('more.appVersionLabel')}</dt>
               <dd className="mt-0.5 font-mono font-semibold text-[var(--text-primary)]">
@@ -504,7 +525,7 @@ export function MorePage({
         <section
           className={
             showHomeCard('about')
-              ? 'm3-card-stagger space-y-3.5 rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
+              ? 'folio-card m3-card-stagger space-y-3.5 rounded-3xl bg-[var(--surface-container)] p-4 sm:p-5'
               : 'hidden'
           }
           style={{ '--stagger-i': 4 } as React.CSSProperties}

@@ -9,11 +9,20 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Version-v1.0.2-0B57D0?style=flat-square" alt="Version: v1.0.2" />
-  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | Android" />
-  <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-6E56CF?style=flat-square" alt="Built with: Antigravity & Gemini" />
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android" />
+  <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
-> **Platforms**: Web / Android (Capacitor 7 + OkHttp 4, compatible with Android System WebView 70+)
+> **Platforms** · Web, iPhone and iPad via Safari or a Home Screen web app, and Android (Capacitor 7, OkHttp 4, Android System WebView 70+).
+
+### [Open Folio](https://latescent-tan.github.io/folio/) on iPhone or iPad
+
+1. Open Folio in Safari. Choose **Share → Add to Home Screen**, enable **Open as Web App** if shown and tap **Add**. This web version needs no signing certificate or IPA. [Apple’s instructions](https://support.apple.com/guide/iphone/iphea86e5236/ios)
+2. Start the Home Screen app online once. Under **More**, download the offline document tools before working offline. Wait for the ready message. The app also caches readers as you use them. Cloud sync and AI require a network connection and a service that accepts browser requests.
+3. In **More → Liquid Glass**, drag the lens and adjust opacity and blur. Tap a tab, or slide across the dock and release to switch pages. The lens stretches on quick pulls and springs back when you stop or reverse. Icons and labels bend and disperse into color near the curved rim. The interface respects reduced motion and reduced transparency when the browser exposes those preferences. Disable the effect or set blur to zero for simpler rendering. Paper and ink keep their original colors.
+4. Keep ZIP backups in **Vault**. Check **Include original files** to transfer documents. Safari, a Home Screen installation and a different website address may have separate data. Export before clearing data, switching devices or changing where you open Folio.
+
+Updates take effect after you close all Folio windows and reopen the app. Check the offline tools again after an update.
 
 ---
 
@@ -218,7 +227,7 @@ No private client secrets are shipped in Folio. Create your own OAuth client in 
 ## Roadmap
 
 - **v1.0.2 (Current Stable)**: Full-featured Android & Web handwriting annotation and offline study workspace (completed 5-language i18n alignment and mobile handwriting annotation fixes)
-- **v1.1.0 (Planned)**: Liquid Glass UI animations and adjustable panel opacity/blur intensity (layered rendering balanced for Android WebView smoothness)
+- **v1.1.0 (In development)** includes an iPhone and iPad Home Screen web app, offline document tools and an adjustable Liquid Glass interface.
 - **v1.2.0 (Planned)**: Windows desktop release (packaged with **Electron** into an `.exe` installer, with native direct networking bypassing CORS and a widescreen experience) and BYOS cloud sync expansion (official support for **Microsoft OneDrive** and **S3-compatible object storage**: Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO)
 
 ---
@@ -244,7 +253,12 @@ pnpm test
 
 # Build for production
 pnpm build
+
+# Preview the production build locally and test offline mode
+pnpm preview
 ```
+
+To deploy the web app, serve the complete contents of `dist/` over HTTPS and keep the folder structure intact. The existing [GitHub Pages workflow](.github/workflows/deploy-pages.yml) builds for the repository subpath after a push to `main`. Offline caching runs in production builds and can be tested on localhost. Back up your data before clearing browser storage.
 
 ### Building the Android APK (Optional)
 
@@ -283,6 +297,7 @@ Folio is an open-source study tool conceived and directed by an individual devel
 | **[@Latescent-Tan](https://github.com/Latescent-Tan)**<br /><sub>Creator & Product Lead</sub> | Product vision and requirements definition, Material 3 visual and UX direction, end-to-end real-device testing on phones and tablets, pinpointing core UX bugs (triangle recognition, precise eraser deformation, gesture/3-button navigation adaptation, legacy WebView compatibility, etc.), and release sign-off. |
 | **Antigravity**<br /><sub>AI Coding & Engineering</sub> | Full-stack implementation, low-level ink rendering and geometric algorithms, automated testing, APK build packaging, and repository documentation. |
 | **Gemini**<br /><sub>AI Architecture & Technical Advisor</sub> | Product architecture advice, interaction and copy refinement, root-cause debugging analysis, and open-source release planning. |
+| **GPT**<br /><sub>Web development and testing</sub> | Adapted the web app for iPhone and iPad, implemented offline caching and Liquid Glass, and tested in WebKit and Chromium. |
 
 ---
 

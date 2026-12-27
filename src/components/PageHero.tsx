@@ -41,7 +41,7 @@ export function PageHero({
 
   return (
     <section
-      className={`flex flex-col items-center px-2 pb-2 pt-2 text-center sm:pt-5 ${className}`}
+      className={`folio-hero flex flex-col items-center px-2 pb-2 pt-2 text-center sm:pt-5 ${className}`}
     >
       <FolioLogo variant="full" idPrefix={logoIdPrefix} className="mb-3 h-12 w-12 shrink-0" />
       <h1 className="max-w-xl break-words text-2xl font-semibold leading-snug tracking-tight text-[var(--text-primary)] sm:text-[32px] sm:leading-tight">

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { useI18n } from '../../../i18n';
@@ -159,7 +160,8 @@ export function ColorPickerPopover({
     desktopStyle = { left, top, width: panelW };
   }
 
-  return (
+  // Keep fixed panels relative to the viewport, even inside blurred or transformed tools.
+  return createPortal(
     <div
       className="fixed top-0 right-0 bottom-0 left-0 z-50"
       data-testid="color-picker-overlay"
@@ -178,8 +180,8 @@ export function ColorPickerPopover({
         }
         className={
           isMobile
-            ? 'm3-sheet-enter fixed right-0 bottom-0 left-0 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-[var(--divider)] bg-[var(--surface-container)] px-4 pt-3 text-[var(--text-primary)] shadow-2xl'
-            : 'm3-popover-enter fixed max-h-[85vh] overflow-y-auto rounded-3xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 text-[var(--text-primary)] shadow-2xl'
+            ? 'folio-glass m3-sheet-enter fixed right-0 bottom-0 left-0 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-[var(--divider)] bg-[var(--surface-container)] px-4 pt-3 text-[var(--text-primary)] shadow-2xl'
+            : 'folio-glass m3-popover-enter fixed max-h-[85vh] overflow-y-auto rounded-3xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 text-[var(--text-primary)] shadow-2xl'
         }
       >
         {isMobile && (
@@ -447,6 +449,7 @@ export function ColorPickerPopover({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

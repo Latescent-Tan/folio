@@ -11,11 +11,12 @@ export interface NativeInsetsPayload {
   navMode: NavBarMode;
 }
 
-interface SystemBarsInsetsPlugin {
+interface SystemBarsPlugin {
   getInsets?: () => Promise<NativeInsetsPayload>;
+  setStyle(options: { dark: boolean; color: string }): Promise<void>;
 }
 
-const SystemBarsInsets = registerPlugin<SystemBarsInsetsPlugin>('SystemBars');
+export const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars');
 
 declare global {
   interface Window {
@@ -72,8 +73,8 @@ export function initNativeWindowInsets(): void {
   if (Capacitor.isNativePlatform()) {
     void (async () => {
       try {
-        if (typeof SystemBarsInsets.getInsets === 'function') {
-          const insets = await SystemBarsInsets.getInsets();
+        if (typeof SystemBars.getInsets === 'function') {
+          const insets = await SystemBars.getInsets();
           if (insets) applyNativeInsetsToDocument(insets);
         }
       } catch {

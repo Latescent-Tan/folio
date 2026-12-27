@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { folioPwa } from './build/folioPwa';
 
 function readBuildVersionMetadata() {
   const root = process.cwd();
@@ -218,7 +219,10 @@ function legacyWebViewCssCompatPlugin(): Plugin {
 
 export default defineConfig({
   base: process.env.VITE_BASE || './',
-  plugins: [react(), tailwindcss(), copyPdfjsAssetsPlugin(), legacyWebViewCssCompatPlugin()],
+  plugins: [
+    react(), tailwindcss(), copyPdfjsAssetsPlugin(), legacyWebViewCssCompatPlugin(),
+    folioPwa(PWA_EXCLUDE_PRECACHE_PATTERNS),
+  ],
   define: {
     __APP_VERSION_NAME__: JSON.stringify(BUILD_META.appVersionName),
     __APP_VERSION_CODE__: JSON.stringify(BUILD_META.appVersionCode),
@@ -237,10 +241,18 @@ export default defineConfig({
   build: {
     target: ['es2018', 'chrome70'],
     cssTarget: 'chrome70',
+    // On the first visit, a stylesheet can predate the service worker. WebKit
+    // may still request its math fonts outside the cache after going offline.
+    // Bundle the modern fonts with that stylesheet, keeping legacy fallbacks.
+    assetsInlineLimit(file) {
+      return /KaTeX_[^/\\]+\.woff2$/i.test(file) ? true : undefined;
+    },
     sourcemap: false,
     chunkSizeWarningLimit: 1800,
     rollupOptions: {
       output: {
+        // Keep shared helpers (including Vite's preload helper) out of lazy readers.
+        onlyExplicitManualChunks: true,
         // 大体积文档解析库全部隔离到 lazy-doc-* 独立分包，严格按需动态加载
         manualChunks(id) {
           const norm = id.replace(/\\/g, '/');

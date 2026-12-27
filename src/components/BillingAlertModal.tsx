@@ -34,12 +34,12 @@ export function BillingAlertModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1F20]/45 p-4 backdrop-blur-[2px]"
+      className="folio-dialog fixed inset-0 z-50 flex items-center justify-center bg-[#1E1F20]/45 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="billing-alert-title"
     >
-      <div className="relative w-full max-w-md rounded-2xl border border-[var(--sem-warn-fg)]/25 bg-[var(--surface-container)] p-6 shadow-xl">
+      <div className="folio-glass relative w-full max-w-md rounded-2xl border border-[var(--sem-warn-fg)]/25 bg-[var(--surface-container)] p-6 shadow-xl">
         <button
           type="button"
           onClick={onClose}

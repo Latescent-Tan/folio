@@ -3,8 +3,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import {
   ArrowLeft,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   FileUp,
   Hand,
   Loader2,
@@ -56,8 +58,6 @@ import { restyleSelectedStrokes } from './engine/lassoUtils';
 import { getDefaultPdfTool } from './engine/gestureController';
 import { FloatingPageNavigator } from './components/FloatingPageNavigator';
 import { openPdfDocument, renderPdfPageToCanvas } from './services/pdfRenderer';
-import { generateSampleMathPdfBlob } from './services/pdfSampleGenerator';
-import { exportAnnotatedPdf } from './services/pdfExporter';
 import {
   detectDocumentFormat,
   getFormatBadgeClass,
@@ -80,12 +80,7 @@ import {
   generateSampleMarkdownDoc,
   generateSampleWideCsvDoc,
 } from './services/sampleDocGenerator';
-import {
-  appendNotebookPageBlob,
-  createNotebookPdfBlob,
-  getPaperTemplateLabel,
-  removeNotebookPageBlob,
-} from './services/notebookGenerator';
+import { getPaperTemplateLabel } from './services/paperTemplates';
 import { PdfDocLibrary, type SampleKind } from './components/PdfDocLibrary';
 import { PdfToolbar, type PdfToolMode } from './components/PdfToolbar';
 import { PdfCanvasStage } from './components/PdfCanvasStage';
@@ -287,6 +282,7 @@ export function PdfStudioPage({
   // 深色环境纸面柔光轻滤镜（默认关闭，仅作视觉压暗，绝不影响原稿内容、笔迹或导出 PDF）
   const [softPaperDim, setSoftPaperDim] = useState(false);
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [fullTools, setFullTools] = useState(false);
 
   // 当前页批注与 Undo/Redo 栈
   const [strokes, setStrokes] = useState<VectorStroke[]>([]);
@@ -453,7 +449,8 @@ export function PdfStudioPage({
         .catch((err) => {
           if (!cancelled) {
             setRenderError(
-              err instanceof Error ? `PDF 解析失败：${err.message}` : 'PDF 打开失败',
+              !navigator.onLine && err instanceof TypeError ? t('offline.needReaders') :
+                err instanceof Error ? `PDF 解析失败：${err.message}` : 'PDF 打开失败',
             );
           }
         })
@@ -821,13 +818,27 @@ export function PdfStudioPage({
       lockedBaseWidth,
       isExperimental: info.isExperimental,
     };
-    await db.pdfDocuments.add(record);
+    await saveAndOpen(record);
+  };
+
+  const saveAndOpen = async (record: PdfDocumentRecord) => {
+    // A private WebKit store can reject a Blob. Publish to the live library only
+    // after IndexedDB commits, never through Dexie's optimistic auto-key cache.
+    try {
+      await db.transaction('rw', db.pdfDocuments, () => db.pdfDocuments.add(record));
+    } catch (error) {
+      if (error instanceof Error && ['UnknownError', 'QuotaExceededError', 'DataCloneError'].includes(error.name)) {
+        throw new Error(t('offline.noStorage'));
+      }
+      throw error;
+    }
     setActiveDocUuid(record.uuid);
   };
 
   const handleGenerateSample = async (kind: SampleKind) => {
     const now = Date.now();
     if (kind === 'pdf') {
+      const { generateSampleMathPdfBlob } = await import('./services/pdfSampleGenerator');
       const sample = await generateSampleMathPdfBlob();
       const record: PdfDocumentRecord = {
         uuid: createUuid(),
@@ -853,8 +864,7 @@ export function PdfStudioPage({
         lockedBaseWidth: 595,
         isExperimental: false,
       };
-      await db.pdfDocuments.add(record);
-      setActiveDocUuid(record.uuid);
+      await saveAndOpen(record);
       return;
     }
 
@@ -890,8 +900,7 @@ export function PdfStudioPage({
       sectionLabels: gen.sectionLabels,
       isExperimental: false,
     };
-    await db.pdfDocuments.add(record);
-    setActiveDocUuid(record.uuid);
+    await saveAndOpen(record);
   };
 
   const updateActiveDoc = async (patch: Partial<PdfDocumentRecord>) => {
@@ -992,6 +1001,7 @@ export function PdfStudioPage({
     if (!activeDoc || !isPdf) return;
     setIsExporting(true);
     try {
+      const { exportAnnotatedPdf } = await import('./services/pdfExporter');
       const result = await exportAnnotatedPdf({ doc: activeDoc });
       const blob = new Blob([result.bytes.slice().buffer], { type: 'application/pdf' });
       const exported = await saveOrShareExportFile({
@@ -1049,6 +1059,7 @@ export function PdfStudioPage({
     template: PaperTemplateType;
     initialPages: number;
   }) => {
+    const { createNotebookPdfBlob } = await import('./services/notebookGenerator');
     const generated = await createNotebookPdfBlob(params.template, params.initialPages);
     const now = Date.now();
     const record: PdfDocumentRecord = {
@@ -1077,13 +1088,13 @@ export function PdfStudioPage({
       isExperimental: false,
       notebookTemplate: params.template,
     };
-    await db.pdfDocuments.add(record);
-    setActiveDocUuid(record.uuid);
+    await saveAndOpen(record);
   };
 
   const handleAppendNotebookPage = async () => {
     if (!activeDoc || !activeDoc.notebookTemplate || activeDoc.id === undefined) return;
     try {
+      const { appendNotebookPageBlob } = await import('./services/notebookGenerator');
       const res = await appendNotebookPageBlob(
         activeDoc.pdfBlob,
         activeDoc.notebookTemplate,
@@ -1112,6 +1123,7 @@ export function PdfStudioPage({
     if (!activeDoc || !activeDoc.notebookTemplate) return;
     setConfirmDeletePage(false);
     try {
+      const { removeNotebookPageBlob } = await import('./services/notebookGenerator');
       const res = await removeNotebookPageBlob(activeDoc.pdfBlob, pageNumber - 1);
       const labels = Array.from(
         { length: res.pageCount },
@@ -1157,17 +1169,19 @@ export function PdfStudioPage({
       : activeDoc.sectionLabels ?? [`第 ${pageNumber} 页`];
 
   return (
-    <div className="mx-auto flex max-w-[1600px] flex-col gap-3">
+    <div className="folio-editor mx-auto flex max-w-[1600px] flex-col gap-3"
+      data-tools={fullTools ? 'full' : 'compact'}>
       {/* 顶部文档条 + 章节/工作表翻页缩放 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] px-3.5 py-2.5 shadow-xs">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="folio-editor-header folio-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] px-3.5 py-2.5 shadow-xs">
+        <div className="folio-title-row flex min-w-0 items-center gap-2">
           <button
             type="button"
+            aria-label={t('pdf.backToShelf')}
             onClick={() => setActiveDocUuid(null)}
             className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover-strong)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            返回书架
+            <span>{t('pdf.backToShelf')}</span>
           </button>
           <span
             className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${getFormatBadgeClass(activeDocType)}`}
@@ -1187,9 +1201,15 @@ export function PdfStudioPage({
           <h1 className="truncate text-sm font-semibold text-[var(--text-primary)] sm:text-base">
             {activeDoc.title}
           </h1>
+          <button type="button" className="folio-tools-toggle shrink-0 items-center gap-1 rounded-full bg-[var(--accent-container)] px-3 text-xs font-medium text-[var(--accent-on-container)]"
+            aria-expanded={fullTools} aria-controls="document-controls annotation-tools"
+            onClick={() => setFullTools(v => !v)}>
+            {fullTools ? t('pdf.lessTools') : t('pdf.moreTools')}
+            {fullTools ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div id="document-controls" className="folio-secondary flex flex-wrap items-center gap-2 text-xs">
           {activeDoc.notebookTemplate && (
             <div className="inline-flex items-center gap-1">
               <button
@@ -1374,7 +1394,7 @@ export function PdfStudioPage({
       />
 
       {activeDoc.notebookTemplate === 'cornell' && (
-        <div className="rounded-xl border border-[var(--divider-subtle)] bg-[var(--accent-container)]/45 px-3.5 py-1.5 text-[11px] text-[var(--accent-on-container)]">
+        <div className="folio-secondary rounded-xl border border-[var(--divider-subtle)] bg-[var(--accent-container)]/45 px-3.5 py-1.5 text-[11px] text-[var(--accent-on-container)]">
           康奈尔笔记分区引导：<strong>顶部淡青区</strong>写课题与日期 · <strong>左侧淡米栏</strong>写关键词/提问线索 · <strong>右侧白底横线区</strong>记课堂主体 · <strong>底部淡暖区</strong>写一句话总结。
         </div>
       )}
@@ -1465,10 +1485,10 @@ export function PdfStudioPage({
           正在按需加载解析器并锁定固定版式宽度…
         </div>
       ) : (
-        <div className="flex min-h-[68dvh] gap-4">
+        <div className={`flex min-h-[68dvh] gap-4 ${totalPages > 1 ? 'mb-14' : ''}`}>
           <div
             ref={scrollContainerRef}
-            className="min-w-0 flex-1 overflow-auto rounded-3xl bg-[var(--workbench-bg)] p-3 sm:p-5"
+            className="folio-ink-scroll min-w-0 flex-1 overflow-auto rounded-3xl bg-[var(--workbench-bg)] p-3 sm:p-5"
           >
             <PdfCanvasStage
               baseCanvasRef={baseCanvasRef}

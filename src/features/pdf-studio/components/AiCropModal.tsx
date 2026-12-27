@@ -236,11 +236,11 @@ export function AiCropModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1E1F20]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="folio-dialog fixed inset-0 z-50 flex items-end justify-center bg-[#1E1F20]/45 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-[var(--surface-container)] shadow-2xl sm:rounded-2xl">
+      <div className="folio-glass flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-[var(--surface-container)] shadow-2xl sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-[var(--divider-subtle)] px-5 py-3.5">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">

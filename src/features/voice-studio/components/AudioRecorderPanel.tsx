@@ -289,7 +289,7 @@ export function AudioRecorderPanel({
   };
 
   return (
-    <div className="space-y-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+    <div className="folio-card space-y-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] p-1 text-xs">
           <button

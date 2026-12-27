@@ -340,11 +340,11 @@ export function OverviewCardModal({
 
   return (
     <div
-      className="m3-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="folio-dialog m3-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="m3-modal-enter flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-[var(--surface-base)] shadow-2xl sm:rounded-3xl">
+      <div className="folio-glass m3-modal-enter flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-[var(--surface-base)] shadow-2xl sm:rounded-3xl">
         {/* 顶部工具条 */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--divider-subtle)] bg-[var(--surface-container)] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">

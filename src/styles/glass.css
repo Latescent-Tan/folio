@@ -1,0 +1,792 @@
+/* A single moving, translucent surface for controls. Repeated cards never sample
+   pixels behind them, and no material is applied to paper, ink or export layers. */
+:root {
+  --glass-opacity: 0.78;
+  --glass-blur: 12px;
+  --glass-rgb: 255, 255, 255;
+  --glass-underlay: rgba(247, 251, 255, 0.28);
+  --glass-rim: rgba(255, 255, 255, 0.91);
+  --glass-edge: rgba(76, 114, 162, 0.14);
+  --glass-sheen: rgba(255, 255, 255, 0.48);
+  --glass-shade: rgba(89, 129, 176, 0.1);
+  --glass-shadow: rgba(41, 77, 133, 0.15);
+  --glass-glint: rgba(255, 255, 255, 0.83);
+  --glass-ink: #006de5;
+  --glass-selection: rgba(26, 26, 36, 0.067);
+  --glass-edge-fade: 242, 243, 247;
+  --glass-backplate: rgba(243, 248, 255, 0.36);
+  --glass-track: rgba(78, 78, 94, 0.10);
+  --glass-knob: #fff;
+}
+:root.dark {
+  --glass-rgb: 28, 28, 32;
+  --glass-underlay: rgba(22, 22, 24, 0.32);
+  --glass-rim: rgba(233, 246, 255, 0.27);
+  --glass-edge: rgba(203, 226, 248, 0.12);
+  --glass-sheen: rgba(210, 231, 255, 0.085);
+  --glass-shade: rgba(4, 17, 39, 0.20);
+  --glass-shadow: rgba(0, 5, 17, 0.32);
+  --glass-glint: rgba(255, 255, 255, 0.26);
+  --glass-ink: #409cff;
+  --glass-selection: rgba(247, 247, 252, 0.135);
+  --glass-edge-fade: 8, 8, 10;
+  --glass-backplate: rgba(10, 16, 28, 0.48);
+  --glass-track: rgba(223, 235, 253, 0.16);
+  --glass-knob: #555559;
+}
+:root[data-glass="on"] {
+  --text-primary: #161619;
+  --text-secondary: #52525b;
+  --text-tertiary: #666670;
+  --surface-hover: #eeeff4;
+  --accent-primary: #006bdd;
+  --accent-container: #e4efff;
+  --accent-on-container: #004b9b;
+  --divider: rgba(82, 117, 159, 0.2);
+}
+:root.dark[data-glass="on"] {
+  --text-primary: #f7f7fa;
+  --text-secondary: #c6c6ce;
+  --text-tertiary: #a8a8b2;
+  --surface-hover: #343438;
+  --accent-primary: #65acff;
+  --accent-container: #183759;
+  --accent-on-container: #bbdcff;
+  --divider: rgba(193, 220, 255, 0.2);
+}
+
+/* Fixed to the app shell, independent of long scrolling lists. */
+[data-glass="on"] .folio-viewport-shell {
+  background:
+    radial-gradient(ellipse 85% 62% at 3% -10%, rgba(178, 215, 255, 0.28), transparent 84%),
+    radial-gradient(ellipse 80% 52% at 112% 13%, rgba(208, 195, 255, 0.24), transparent 90%),
+    #f2f2f7;
+}
+.dark[data-glass="on"] .folio-viewport-shell {
+  background:
+    radial-gradient(ellipse 84% 54% at -14% 0, rgba(56, 102, 179, 0.28), transparent 85%),
+    radial-gradient(ellipse 85% 40% at 114% 0, rgba(118, 86, 176, 0.21), transparent 83%),
+    #070709;
+}
+[data-glass="on"] .folio-hero > svg {
+  width: 58px;
+  height: 58px;
+  margin-bottom: 8px;
+  filter: drop-shadow(0 6px 8px var(--glass-shadow));
+}
+[data-glass="on"] .ai-sparkle-text {
+  background-image: linear-gradient(105deg, #0758cc, #6441bf 57%, #ae3864);
+}
+.dark[data-glass="on"] .ai-sparkle-text {
+  background-image: linear-gradient(105deg, #88d6ff, #c8b7ff 57%, #ffaac6);
+}
+
+[data-glass="on"] .folio-card {
+  background-color: rgba(var(--glass-rgb), calc(0.22 + var(--glass-opacity) * 0.78));
+  border-color: transparent;
+  border-radius: 24px;
+  box-shadow: 0 1px 3px rgba(20, 25, 40, 0.025);
+}
+[data-glass="on"] .folio-upload {
+  border-radius: 18px;
+  border-width: 1px;
+  border-color: rgba(70, 135, 209, 0.45);
+  background-image: linear-gradient(115deg, var(--glass-sheen), transparent 66%);
+}
+[data-glass="on"] .folio-upload button { border-radius: 16px; }
+
+/* The base layer is also the fallback for older Android WebViews. */
+[data-glass="on"] .folio-glass {
+  background-color: rgba(var(--glass-rgb), var(--glass-opacity));
+  background-image:
+    linear-gradient(122deg, var(--glass-sheen), transparent 38%, var(--glass-shade) 100%),
+    linear-gradient(var(--glass-underlay), var(--glass-underlay));
+  border-color: var(--glass-rim);
+  box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 1px var(--glass-edge),
+    inset 1px 0 1px var(--glass-rim), inset -1px 0 1px var(--glass-rim),
+    0 0 0 0.5px var(--glass-edge), 0 7px 24px -5px var(--glass-shadow);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-glass-blur="on"] .folio-glass {
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.56);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.56);
+  }
+}
+/* Add contrast when actual document text can slide directly behind a transparent control. */
+[data-glass="on"][data-glass-blur="off"] .folio-glass:not(.glass-sample-lens) {
+  background-color: rgba(var(--glass-rgb), 0.96);
+}
+[data-glass="off"] .folio-viewport-shell .backdrop-blur-xs,
+[data-glass-blur="off"] .folio-viewport-shell .backdrop-blur-xs {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-glass="on"] .folio-viewport-shell:not([data-layout="landscape-wide"]) {
+  --dock-overlap: calc(82px + var(--safe-bottom));
+  --floating-bottom: var(--dock-overlap);
+}
+@supports (margin-bottom: max(0px, 1px)) {
+  [data-glass="on"] .folio-viewport-shell:not([data-layout="landscape-wide"]) {
+    --dock-overlap: calc(72px + max(10px, var(--safe-bottom)));
+  }
+}
+[data-glass="on"] .folio-bottom-nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: transparent;
+  border: none;
+  pointer-events: none;
+}
+/* Content keeps its colour all the way to the bottom of the display. */
+[data-glass="on"] .folio-bottom-nav::before {
+  content: "";
+  position: absolute;
+  top: -14px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(var(--glass-edge-fade), 0),
+    rgba(var(--glass-edge-fade), 0.04) 55%, rgba(var(--glass-edge-fade), 0.19));
+}
+[data-glass="on"] .folio-dock {
+  --light-x: 50%;
+  --lift: 0;
+  --lag: 0;
+  --lens-y: 0px;
+  --lens-x: var(--slide-position, var(--tab-position));
+  --plate: 0;
+  --lens-w: calc(100% / 6 + 6px);
+  --lens-h: 50px;
+  --lens-edge: rgba(10,23,42,0.19);
+  --lens-fold: rgba(246,250,255,0.57);
+  --lens-glint: rgba(255,255,255,0.81);
+  z-index: 0;
+  position: relative;
+  width: calc(100% - 36px);
+  max-width: 570px;
+  height: 56px;
+  margin: 0 auto 13px;
+  margin-bottom: max(0px, calc(13px - var(--safe-bottom)));
+  padding: 3px 7px;
+  border-radius: 36px;
+  pointer-events: auto;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.dock-surface { display: none; }
+[data-glass="on"] .dock-surface {
+  position: absolute;
+  display: block;
+  z-index: -1;
+  pointer-events: none;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 98px 34px at var(--light-x) -34%, var(--glass-glint), transparent),
+    linear-gradient(172deg, rgba(255,255,255,0.15), transparent 48%, rgba(0,0,0,0.014)),
+    rgba(var(--glass-rgb), calc(0.07 + var(--glass-opacity) * 0.43));
+  box-shadow: 0 0 0 0.5px rgba(32,33,42,0.065), inset 0 1px 1.2px var(--glass-glint),
+    inset 0 -0.75px 1.25px var(--glass-sheen), 0 3px 8px -3px rgba(20,24,35,0.13),
+    0 7px 25px -4px rgba(20,24,35,0.12);
+}
+[data-glass-blur="on"] .dock-surface {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.75) brightness(1.065);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.75) brightness(1.065);
+}
+.dark[data-glass-blur="on"] .dock-surface {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.72);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.72);
+}
+.dark[data-glass="on"] .folio-dock {
+  --glass-ink: #65c6ff;
+  --glass-selection: rgba(0,0,0,0.32);
+  --lens-glint: rgba(200,244,255,0.39);
+  --lens-fold: rgba(2,4,10,0.56);
+  --lens-edge: rgba(3,10,19,0.33);
+}
+.dark[data-glass="on"] .dock-surface {
+  background-image: linear-gradient(167deg, rgba(255,255,255,0.1), rgba(255,255,255,0.035) 55%, rgba(255,255,255,0.09));
+  background-color: rgba(36,36,40,calc(0.045 + var(--glass-opacity) * 0.26));
+  box-shadow: 0 0 0 0.5px rgba(255,255,255,0.1), inset 0 1px 1px rgba(255,255,255,0.18),
+    inset 0 -1.5px 2px rgba(255,255,255,0.07), 0 6px 25px rgba(0,0,0,0.22);
+}
+/* A white sheet can pass under a dark dock. Keep its labels readable. */
+.dark[data-glass="on"] [data-paper] .folio-dock {
+  --glass-ink: #9bcfff;
+}
+.dark[data-glass="on"] [data-paper] .dock-surface {
+  background-color: rgba(23,23,27,calc(0.52 + var(--glass-opacity) * 0.34));
+}
+.dock-lens-plane { display: none; }
+[data-glass="on"] .dock-lens-plane {
+  display: block;
+  position: absolute;
+  z-index: 0;
+  top: 3px;
+  right: 7px;
+  bottom: 3px;
+  left: 7px;
+  pointer-events: none;
+}
+.dock-loupe {
+  position: absolute;
+  top: calc(50% + var(--lens-y));
+  left: var(--lens-x);
+  transform: translate(-50%, -50%);
+  width: var(--lens-w);
+  height: var(--lens-h);
+  border-radius: 999px;
+  background-color: var(--glass-selection);
+  overflow: hidden;
+  isolation: isolate;
+}
+.dock-refraction, .dock-prism { display: none; }
+[data-glass="on"] .folio-dock-items {
+  position: relative;
+  z-index: 1;
+}
+[data-glass="on"] .folio-dock .dock-item {
+  gap: 1px;
+  transform: none;
+  transition: none;
+}
+[data-glass="on"] .folio-dock button { color: var(--text-primary); touch-action: pan-y; }
+[data-glass="on"] .dock-item > span { color: inherit; }
+[data-glass="on"] .dock-item > span:first-child {
+  height: 26px;
+  background: transparent;
+  animation: none;
+  transition: none;
+}
+[data-glass="on"] .dock-item > span:last-child {
+  font-size: 10.5px;
+  font-weight: 540;
+  letter-spacing: -0.015em;
+}
+.folio-dock .folio-symbol { display: none; }
+[data-glass="on"] .folio-dock .folio-symbol { display: block; }
+[data-glass="on"] .folio-dock svg:not(.folio-symbol) { display: none; }
+[data-glass="on"] .folio-dock svg { width: 24px; height: 24px; }
+[data-glass="on"] .folio-dock:not([data-moving]):not([data-held]) button[aria-current],
+[data-glass="on"] .folio-dock[data-moving] button[data-lit],
+[data-glass="on"] .folio-dock[data-held] button[data-lit] { color: var(--glass-ink); }
+
+/* Two views of the same glyphs. A subtractive mask cuts a moving aperture in
+   the normal row without taking its real buttons out of hit testing. The blue
+   copy is enlarged individually around each glyph and bent only at the rim. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-glass="on"] .folio-dock .dock-surface {
+    top: calc(-1px * var(--plate));
+    bottom: calc(-1px * var(--plate));
+    left: calc(-5px * var(--plate));
+    right: calc(-5px * var(--plate));
+  }
+  .folio-dock[data-moving]:not([data-loupe]) .dock-loupe {
+    transform: translate(-50%,-50%) scale(calc(1 - var(--settle) * 0.28), calc(1 + var(--settle) * 0.76));
+  }
+  /* The frame and the lens sample the page separately. Nesting the two
+     backdrop filters would turn dark content muddy and desaturate the lens. */
+  [data-glass="on"] .folio-dock[data-loupe] .dock-loupe {
+    background-color: rgba(255,255,255,calc(0.33 - var(--lift) * 0.10));
+    box-shadow: 0 0 0 0.5px var(--lens-edge), 0 4px 10px -3px rgba(12,20,42,0.115),
+      inset 0 0 6px 0 rgba(255,255,255,0.08), inset 0 4px 7px rgba(0,0,0,0.045);
+  }
+  .dark[data-glass="on"] .folio-dock[data-loupe] .dock-loupe {
+    background-color: rgba(25,27,33,calc(0.44 - var(--lift) * 0.325));
+  }
+  .dark[data-glass-blur="on"] [data-paper] .folio-dock[data-loupe] .dock-loupe {
+    background-color: rgba(21,22,29,0.69);
+  }
+  [data-glass-blur="on"] .folio-dock[data-loupe] .dock-loupe {
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.58)) saturate(1.17);
+    backdrop-filter: blur(calc(var(--glass-blur) * 0.58)) saturate(1.17);
+  }
+  [data-glass-blur="off"] .folio-dock[data-loupe] .dock-loupe {
+    background-color: rgba(var(--glass-rgb),0.94);
+  }
+  /* Thin opposing reflections have different curvature on the two sides.
+     The small light split is confined to the grazing edges of the glass. */
+  .folio-dock[data-loupe] .dock-loupe::before,
+  .folio-dock[data-loupe] .dock-loupe::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    width: 61%;
+    height: 10%;
+    opacity: var(--lift);
+    left: 19.5%;
+    -webkit-mask-image: radial-gradient(ellipse 53% 75%, #000 62%, transparent 100%);
+    mask-image: radial-gradient(ellipse 53% 75%, #000 62%, transparent 100%);
+    border-radius: 50% 50% 34% 34% / 84% 84% 30% 30%;
+  }
+  .folio-dock[data-loupe] .dock-loupe::before {
+    top: -0.4px;
+    transform: translateX(calc(var(--lag) * 8%));
+    background: var(--lens-fold);
+    box-shadow: inset 0 0.8px 1px var(--lens-glint), inset 0 -0.55px 1px rgba(250,254,255,0.34);
+  }
+  .folio-dock[data-loupe] .dock-loupe::after {
+    bottom: -0.4px;
+    transform: translateX(calc(var(--lag) * -8%)) rotate(180deg);
+    background: linear-gradient(90deg, transparent, rgba(0,50,90,0.13) 17%, rgba(8,15,33,0.10) 82%, transparent);
+    box-shadow: inset 0 0.75px 0.7px var(--lens-glint), inset 0 -1.1px 0.72px var(--lens-glint);
+  }
+  @supports ((-webkit-mask-composite: source-in) or (mask-composite: intersect)) {
+    [data-glass="on"] .folio-dock[data-loupe] .folio-dock-items,
+    [data-glass="on"] .folio-dock[data-loupe] .dock-surface {
+      --dx: 0px;
+      --radius: calc(var(--lens-h) * 0.5);
+      --cy: calc(50% + var(--lens-y));
+      --cap-left: calc(var(--dx) + var(--center-px) - var(--lens-w) * 0.5 + var(--radius));
+      --cap-right: calc(var(--dx) + var(--center-px) + var(--lens-w) * 0.5 - var(--radius));
+      --cut: radial-gradient(circle var(--radius) at var(--cap-left) var(--cy), transparent calc(100% - 0.4px), #000 100%),
+        radial-gradient(circle var(--radius) at var(--cap-right) var(--cy), transparent calc(100% - 0.4px), #000 100%),
+        linear-gradient(to right, #000 var(--cap-left), transparent var(--cap-left), transparent var(--cap-right), #000 var(--cap-right));
+      -webkit-mask-image: var(--cut);
+      mask-image: var(--cut);
+      -webkit-mask-composite: source-in;
+      mask-composite: intersect;
+    }
+    [data-glass="on"] .folio-dock[data-loupe] .dock-surface { --dx: calc(7px + 5px * var(--plate)); }
+    [data-glass="on"] .folio-dock[data-loupe] .folio-dock-items button.dock-item { color: var(--text-primary); }
+    [data-glass="on"] .folio-dock[data-loupe][data-prism] .dock-prism {
+      display: block;
+      position: absolute;
+      width: 100%;
+      height: 100%;
+    }
+    [data-glass="on"] .folio-dock[data-loupe]:not([data-prism]) .dock-refraction {
+      display: block;
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      overflow: hidden;
+      filter: url(#folio-dock-optics);
+    }
+    .dock-projection {
+      position: absolute;
+      width: var(--rail-w);
+      height: 50px;
+      top: calc(50% - var(--lens-y));
+      left: 50%;
+      transform: translate(calc(-1 * var(--lens-x)), -50%);
+      color: var(--glass-ink);
+    }
+    [data-glass="on"] .dock-projection .dock-item {
+      transform: scale(calc(1 + var(--lift) * 0.157));
+    }
+  }
+}
+@supports ((-webkit-mask-composite: xor) or (mask-composite: exclude)) {
+  [data-glass="on"] .dock-surface::after,
+  [data-glass="on"] .glass-sample-lens::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 0.8px;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 70px 65px at var(--light-x, 26%) 0%, var(--glass-glint), transparent),
+      linear-gradient(146deg, var(--glass-glint), transparent 29%, var(--glass-sheen) 55%, transparent 75%, var(--glass-glint));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+}
+[data-glass="on"] .folio-sidebar-rail {
+  position: relative;
+  margin: 12px 0 12px 12px;
+  height: calc(100% - 24px);
+  border: 0;
+  border-radius: 30px;
+  background-image:
+    radial-gradient(ellipse 135% 25% at 0 0, var(--glass-sheen), transparent 90%),
+    linear-gradient(146deg, var(--glass-underlay), transparent 64%, var(--glass-shade));
+  background-color: rgba(var(--glass-rgb), calc(var(--glass-opacity) * 0.73));
+}
+[data-glass="on"] .folio-sidebar-rail > div:last-child { background: var(--glass-selection); }
+[data-glass="on"] .folio-sidebar-rail nav button { font-size: 14px; }
+[data-glass="on"] .folio-sidebar-rail nav button[aria-current] {
+  background-color: var(--glass-selection);
+  color: var(--glass-ink);
+  box-shadow: inset 0 1px 1px var(--glass-sheen);
+}
+[data-glass="on"] .folio-pager {
+  padding: 4px;
+  background-image: linear-gradient(137deg, var(--glass-sheen), transparent 52%, var(--glass-shade)),
+    linear-gradient(var(--glass-backplate), var(--glass-backplate));
+}
+[data-glass="on"] .folio-pager > button {
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 14px;
+}
+[data-glass="on"] .folio-pager > button:nth-child(2) {
+  background-color: var(--glass-selection);
+  box-shadow: none;
+}
+[data-glass="on"] .folio-pager > button:active {
+  background-color: var(--glass-selection);
+  transform: scale(1.06);
+}
+[data-glass="on"] .folio-tools { border-radius: 24px; }
+[data-glass="on"] .folio-interactive-glass::after {
+  position: absolute;
+  content: "";
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle 92px at var(--touch-x) var(--touch-y), rgba(255,255,255,0.22), transparent);
+  transition: opacity 480ms ease-out;
+}
+[data-glass="on"] .folio-interactive-glass:active::after {
+  opacity: 1;
+  transition-duration: 65ms;
+}
+[data-glass="on"][data-keyboard="open"] .folio-viewport-shell {
+  --dock-overlap: 0px;
+  --floating-bottom: 8px;
+}
+
+/* Native-sized settings rows and quiet surfaces keep focus on the controls. */
+.folio-settings-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 7px 1px;
+}
+.folio-settings-title h1 {
+  font-size: 31px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+[data-glass] .folio-more {
+  padding: 0 4px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+[data-glass] .folio-more h2 { font-size: 16px; line-height: 1.35; }
+[data-glass] .folio-appearance > div:first-child,
+[data-glass] .folio-language > div:first-child { align-items: center; }
+[data-glass] .folio-appearance > div:first-child > div:first-child,
+[data-glass] .folio-language > div:first-child > div:first-child,
+[data-glass] .glass-settings > div:first-child > span {
+  height: 30px;
+  width: 30px;
+  border-radius: 8px;
+  background: linear-gradient(#59b1ff, #0879fa);
+  color: #fff;
+}
+[data-glass] .folio-appearance > div:first-child > div:first-child {
+  background: linear-gradient(#a19dff,#6662e6);
+}
+[data-glass] .folio-language > div:first-child > div:first-child {
+  background: linear-gradient(#9ba4b5,#697184);
+}
+[data-glass] .folio-appearance button[role="radio"] { font-size: 13px; }
+[data-glass] .folio-appearance > p { font-size: 12px; }
+[data-glass] .glass-slider { font-size: 15px; font-weight: 400; color: var(--text-primary); }
+[data-glass] .glass-slider output { font-size: 15px; font-weight: 450; color: var(--text-secondary); }
+[data-glass] .glass-settings > button { font-size: 14px; }
+@media (max-width: 359px) {
+  [data-glass] .folio-more { padding: 0; }
+  [data-glass] .folio-appearance button[role="radio"] { font-size: 12px; padding: 0 3px; }
+}
+
+/* A small live material swatch composed from the four colors in the Folio mark. */
+.glass-settings { padding-bottom: 6px; }
+.glass-switch {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  width: 62px;
+  flex-shrink: 0;
+}
+.glass-switch > span {
+  width: 100%;
+  height: 28px;
+  padding: 2px;
+  background: var(--glass-track);
+  border-radius: 20px;
+  transition: background-color 200ms ease;
+  box-shadow: inset 0 1px 1px rgba(20, 47, 87, 0.07);
+}
+.glass-switch > span::before {
+  display: block;
+  content: "";
+  width: 36px;
+  height: 24px;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 1px 4px rgba(12,21,42,0.18), 0 0 0 0.5px rgba(12,21,42,0.06);
+  transform: translateX(0);
+  transition: transform 320ms cubic-bezier(0.24, 1.35, 0.31, 1), background 160ms;
+}
+.glass-switch[aria-checked="true"] > span { background: #26b956; }
+.glass-switch[aria-checked="true"] > span::before { transform: translateX(22px); }
+.glass-switch:not(:disabled):active > span::before {
+  transform: translateX(0) scale(1.16, 1.27);
+  background: linear-gradient(152deg, #fff, rgba(255,255,255,0.55) 55%, #fff);
+  box-shadow: inset 1px 1.5px 1.5px #fff, inset -1px -1.5px 1.5px #fff,
+    0 0 0 0.5px var(--glass-edge), 0 4px 10px rgba(12,21,42,0.18);
+}
+.glass-switch[aria-checked="true"]:active > span::before { transform: translateX(22px) scale(1.16, 1.27); }
+[data-glass="on"] .folio-segment {
+  position: relative;
+  background-color: var(--glass-track);
+  gap: 0;
+}
+[data-glass="on"] .folio-segment::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 3);
+  background: var(--glass-knob);
+  border-radius: 28px;
+  box-shadow: inset 0 1px 1px var(--glass-rim), 0 0 0 0.5px var(--glass-edge), 0 2px 5px -1px var(--glass-shadow);
+  transform: translateX(calc(var(--choice) * 100%));
+  transition: transform 360ms cubic-bezier(0.22, 1.16, 0.32, 1);
+}
+[data-glass="on"] .folio-segment:active::before {
+  transform: translateX(calc(var(--choice) * 100%)) scale(1.045, 1.09);
+  background: linear-gradient(160deg, var(--glass-rim), transparent), rgba(var(--glass-rgb), 0.64);
+}
+[data-glass="on"] .folio-segment button {
+  position: relative;
+  color: var(--text-primary);
+  background: transparent;
+}
+[data-glass="on"] .folio-segment button[aria-checked="true"] { font-weight: 650; }
+
+.glass-sample {
+  --pull-x: 0px;
+  --pull-y: 0px;
+  --zoom: 1.10;
+  --stretch: 0;
+  --lift: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 118px;
+  margin: 10px 0 16px;
+  overflow: hidden;
+  background: #b5cdfd;
+  border-radius: 20px;
+  isolation: isolate;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-glass="on"] .glass-sample { cursor: grab; }
+.glass-sample[data-pulling] { cursor: grabbing; }
+.glass-art {
+  position: absolute;
+  width: 760px;
+  width: clamp(425px, 111vw, 780px);
+  height: 142px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+  background:
+    radial-gradient(ellipse 47% 160% at 5% 125%, #5372e4 10%, transparent 77%),
+    radial-gradient(ellipse 39% 190% at 81% 136%, #ffac89 1%, transparent 72%),
+    linear-gradient(121deg, #617bdc, #b7e7ff 28%, #ebecff 46%, #ffddcc 69%, #f39fa8 84%, #826bc7);
+}
+.glass-art::before, .glass-art::after {
+  position: absolute;
+  content: "";
+  width: 118%;
+  height: 236px;
+  border-radius: 50%;
+  box-shadow: inset 0 1.5px 2px rgba(255,255,255,0.59), 0 -5px 18px rgba(45,75,145,0.06);
+}
+.glass-art::before {
+  left: -33%;
+  top: 25%;
+  transform: rotate(-13deg);
+  background:
+    radial-gradient(ellipse 46% 41% at 51% 0%, rgba(255,255,255,0.45), transparent 88%),
+    linear-gradient(166deg, #effeff 6%, #5cb7fc 23%, #346be2 34%, #7299f2 41%, #e8f2ff 58%);
+}
+.glass-art::after {
+  right: -31%;
+  top: 48%;
+  transform: rotate(-7deg);
+  background:
+    radial-gradient(ellipse 59% 42% at 56% 1%, rgba(240,233,255,0.55), transparent),
+    linear-gradient(167deg, #f4ebff 0%, #a0d8fa 15%, #708eee 27%, #405ddc 38%, #bfa2f3 52%, #fac8df 62%);
+}
+.dark .glass-art {
+  background:
+    radial-gradient(ellipse 38% 180% at 70% -45%, #ffc1a3 1%, transparent 85%),
+    linear-gradient(118deg, #082965, #558ded 38%, #ce97d3 68%, #534ba2);
+}
+.dark .glass-art::before {
+  background: linear-gradient(159deg, #86c9ff 0%, #4575ed 27%, #112b8e 46%, #051958 67%);
+}
+.dark .glass-art::after {
+  background: linear-gradient(171deg, #a6aafa 0%, #616ae2 22%, #122b7c 39%, #181a53 50%, #7447bf 64%);
+}
+.glass-brand {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+  z-index: 1;
+  gap: 3px;
+  color: #101e42;
+  font-size: 18px;
+  font-weight: 670;
+  letter-spacing: -0.04em;
+}
+.dark .glass-brand { color: #fff; text-shadow: 0 1px 3px rgba(12,24,61,0.35); }
+.glass-sample-lens {
+  display: none;
+  position: relative;
+  z-index: 1;
+  width: calc(116px + 12px * var(--lift) + 10px * var(--stretch));
+  height: calc(60px + 13px * var(--lift) - 5px * var(--stretch));
+  overflow: hidden;
+  border-radius: 999px;
+  transform: translate(var(--pull-x),var(--pull-y));
+  pointer-events: none;
+  isolation: isolate;
+}
+.glass-sample-optics {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  filter: url(#folio-sample-optics);
+  opacity: calc(1.22 - var(--glass-opacity) * 0.55 + var(--lift) * 0.15);
+}
+.glass-sample-optics .glass-art {
+  transform: translate(calc(-50% - var(--pull-x) * var(--zoom)),calc(-50% - var(--pull-y) * var(--zoom))) scale(var(--zoom));
+}
+.glass-sample-optics .glass-art::before, .glass-sample-optics .glass-art::after {
+  filter: blur(calc(var(--glass-blur) * 0.18)) saturate(1.2);
+}
+[data-glass="on"] .glass-sample-lens {
+  display: block;
+  background: rgb(var(--glass-rgb));
+  box-shadow: 0 0 0 0.55px rgba(34,54,103,0.21), 0 3px 5px -3px rgba(10,34,79,0.11),
+    0 calc(6px + 4px * var(--lift)) 15px -4px rgba(10,34,79,0.23);
+}
+[data-glass="on"] .glass-sample-lens::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  z-index: 1;
+  background: radial-gradient(ellipse 50% 23% at var(--light-x, 32%) 0%, rgba(255,255,255,0.49), transparent 79%),
+    radial-gradient(ellipse 54% 24% at 70% 101%, rgba(255,255,255,0.3), transparent 80%);
+  box-shadow: inset 0 1px 1px rgba(242,251,255,0.89), inset 0 -1.2px 1px rgba(203,243,255,0.70),
+    inset 0 -3px 6px rgba(21,53,122,0.14), inset 0 0 2px 1px rgba(255,255,255,0.32);
+}
+.glass-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 13px;
+}
+.glass-slider output {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+.glass-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: #1174e7;
+  touch-action: pan-y;
+}
+.dark .glass-slider input { accent-color: var(--accent-primary); }
+/* Keep the actual range input for keyboard access, VoiceOver and hit testing. */
+@supports selector(input::-webkit-slider-thumb) {
+  .glass-slider input {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 44px;
+    background: transparent;
+  }
+  .glass-slider input::-webkit-slider-runnable-track {
+    height: 6px;
+    background: linear-gradient(90deg, var(--glass-ink) var(--fill), var(--glass-track) var(--fill));
+    border-radius: 6px;
+  }
+  .glass-slider input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 36px;
+    height: 24px;
+    margin-top: -9px;
+    border-radius: 15px;
+    background: white;
+    box-shadow: 0 0 0 0.5px var(--glass-edge), 0 2px 6px rgba(14,28,53,0.2);
+    transition: transform 330ms cubic-bezier(0.25, 1.45, 0.34, 1), box-shadow 180ms;
+  }
+  .glass-slider input:active:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.16, 1.3);
+    background: linear-gradient(160deg, #fff, rgba(245,250,255,0.45) 54%, rgba(255,255,255,0.85));
+    box-shadow: inset 1.5px 1.5px 1px #fff, inset -1.5px -1px 1.5px #fff,
+      0 0 0 0.5px var(--glass-edge), 0 4px 10px rgba(14,28,53,0.2);
+  }
+}
+.glass-slider input:disabled, .glass-switch:disabled { cursor: default; opacity: 0.55; }
+@media (max-width: 370px) {
+  [data-glass="on"] .folio-dock { width: calc(100% - 32px); }
+  [data-glass="on"] .folio-dock .dock-item > span:last-child { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-glass="on"] .folio-dock button,
+  [data-glass="on"] .folio-dock svg, .glass-switch > span, .glass-switch > span::before,
+  [data-glass="on"] .folio-segment::before, .glass-sample-lens, .glass-sample-optics .glass-art {
+    transition: none;
+  }
+  .glass-slider input::-webkit-slider-thumb { transition: none; }
+  [data-glass="on"] .glass-sample { cursor: default; }
+  [data-glass="on"] .folio-pager > button:active { transform: none; }
+  [data-glass="on"] .folio-interactive-glass::after { display: none; }
+}
+@media (prefers-contrast: more) {
+  [data-glass="on"] .folio-viewport-shell .folio-glass,
+  [data-glass="on"] .folio-viewport-shell .folio-card {
+    background-color: rgba(var(--glass-rgb), 0.98);
+    outline: 1px solid var(--text-tertiary);
+  }
+  [data-glass="on"] .folio-dock button[aria-current] { text-decoration: underline; }
+}

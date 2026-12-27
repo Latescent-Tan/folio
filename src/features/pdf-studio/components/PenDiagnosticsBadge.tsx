@@ -34,7 +34,7 @@ export function PenDiagnosticsBadge({ snapshot }: PenDiagnosticsBadgeProps) {
   };
 
   return (
-    <div className="pointer-events-auto fixed bottom-20 right-3 z-30 w-56 rounded-2xl border border-[var(--accent-primary)]/30 bg-[#1E1F20]/88 p-2.5 text-[10px] leading-snug text-white shadow-lg backdrop-blur-xs md:bottom-4">
+    <div className="folio-diagnostics pointer-events-auto fixed right-3 z-30 w-56 rounded-2xl border border-[var(--accent-primary)]/30 bg-[#1E1F20]/88 p-2.5 text-[10px] leading-snug text-white shadow-lg">
       <div className="flex items-center justify-between gap-1">
         <span className="inline-flex items-center gap-1 font-semibold text-[#A7F3D0]">
           <Activity className="h-3 w-3" />

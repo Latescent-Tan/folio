@@ -47,7 +47,7 @@ export function LassoQuickBar({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="fixed bottom-20 left-1/2 z-40 flex max-w-[95vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--accent-primary)]/35 bg-[var(--surface-container)]/95 px-3 py-2 text-xs shadow-xl backdrop-blur-xs md:bottom-6">
+    <div className="folio-glass folio-interactive-glass folio-lasso fixed left-1/2 z-40 flex max-w-[95vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--accent-primary)]/35 bg-[var(--surface-container)]/95 px-3 py-2 text-xs shadow-xl">
       <span className="font-semibold text-[var(--accent-on-container)]">
         已选中 {selectedCount} 笔
       </span>

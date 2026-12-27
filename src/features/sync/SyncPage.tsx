@@ -370,7 +370,7 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
       </div>
 
       {/* 当前适配器配置卡片 */}
-      <div className="space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
+      <div className="folio-card space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
         {config.activeProvider === 'google_drive' ? (
           <div className="space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -777,11 +777,11 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
       {/* 二次确认弹窗 */}
       {pendingAction && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="folio-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           onClick={() => setPendingAction(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
+            className="folio-glass w-full max-w-md rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-semibold text-[var(--text-primary)]">

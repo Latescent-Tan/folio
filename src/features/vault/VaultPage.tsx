@@ -242,7 +242,7 @@ export function VaultPage({
         <>
           {/* 顶部薄弱点统计卡片 */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+            <div className="folio-card rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
               <div className="text-xs text-[var(--text-secondary)]">{t('vault.statTotal')}</div>
               <div className="mt-1 text-2xl font-semibold text-[var(--text-primary)]">{stats.total}</div>
               <div className="mt-1 text-[11px] text-[var(--text-tertiary)]">
@@ -256,7 +256,7 @@ export function VaultPage({
                 setMasteryFilter('unmastered');
                 setReasonFilter('ALL');
               }}
-              className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 text-left shadow-xs transition hover:border-[var(--accent-primary)]/40"
+              className="folio-card rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 text-left shadow-xs transition hover:border-[var(--accent-primary)]/40"
             >
               <div className="text-xs text-[var(--text-secondary)]">{t('vault.statPending')}</div>
               <div className="mt-1 text-2xl font-semibold text-[var(--sem-warn-fg)]">{stats.pending}</div>
@@ -265,7 +265,7 @@ export function VaultPage({
               </div>
             </button>
 
-            <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+            <div className="folio-card rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
               <div className="text-xs text-[var(--text-secondary)]">{t('vault.statRate')}</div>
               <div className="mt-1 text-2xl font-semibold text-[var(--accent-primary)]">{stats.masteryRate}%</div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EFECE2]">
@@ -276,7 +276,7 @@ export function VaultPage({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+            <div className="folio-card rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
               <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
                 <TrendingDown className="h-3.5 w-3.5 text-[var(--sem-warn-fg)]" />
                 {t('vault.statRadar')}
@@ -313,7 +313,7 @@ export function VaultPage({
           </div>
 
           {/* 筛选栏 */}
-          <div className="rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs">
+          <div className="folio-card rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)]">
                 <Filter className="h-3.5 w-3.5" />
@@ -415,7 +415,7 @@ export function VaultPage({
               {filteredMistakes.map((item) => (
                 <article
                   key={item.id}
-                  className="flex flex-col rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs transition hover:border-[var(--accent-primary)]/40"
+                  className="folio-card flex flex-col rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs transition hover:border-[var(--accent-primary)]/40"
                 >
                   <div className="flex items-start gap-3">
                     {item.imageDataUrl && (

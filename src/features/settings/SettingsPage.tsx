@@ -367,7 +367,7 @@ export function SettingsPage({
       </div>
 
       {/* 当前槽位表单卡片 */}
-      <div className="space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:p-6">
+      <div className="folio-card space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:p-6">
         <div>
           <h2 className="text-base font-semibold text-[var(--text-primary)]">{t(slotKeys.title)}</h2>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{t(slotKeys.desc)}</p>
@@ -564,7 +564,7 @@ export function SettingsPage({
       </div>
 
       {/* 平板手写与 Beta 诊断开关 */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="folio-card flex flex-col gap-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
             <Activity className="h-4 w-4 text-[var(--accent-primary)]" />

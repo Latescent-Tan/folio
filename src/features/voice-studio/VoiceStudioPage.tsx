@@ -513,7 +513,7 @@ export function VoiceStudioPage({
 
           {/* 当前音频播放 / 历史音频重选提示 */}
           {audioObjectUrl ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs">
+            <div className="folio-card flex flex-col gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-3.5 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                   <Volume2 className="h-4 w-4 text-[var(--accent-primary)]" />
@@ -578,7 +578,7 @@ export function VoiceStudioPage({
           )}
 
           {/* 转写文稿编辑与自然语言 AI 整理 */}
-          <div className="space-y-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+          <div className="folio-card space-y-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 {t('voice.transcriptTitle')}
@@ -639,7 +639,7 @@ export function VoiceStudioPage({
           </div>
 
           {/* 历史语音记录（横屏置左栏下部，便于随时点开对比） */}
-          <aside className="space-y-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
+          <aside className="folio-card space-y-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs">
             <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
               <History className="h-4 w-4 text-[var(--accent-primary)]" />
               {t('voice.historyTitle', { n: historyRecords.length })}
@@ -716,7 +716,7 @@ export function VoiceStudioPage({
           (activeRecord.keyPoints.length > 0 ||
             activeRecord.structuredMarkdown ||
             activeRecord.todos.length > 0) ? (
-              <div className="space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
+              <div className="folio-card space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
