@@ -8,7 +8,7 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.0.1-0B57D0?style=flat-square" alt="Version: v1.0.1" />
+  <img src="https://img.shields.io/badge/Version-v1.0.2-0B57D0?style=flat-square" alt="Version: v1.0.2" />
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | Android" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-6E56CF?style=flat-square" alt="Built with: Antigravity & Gemini" />
 </p>
@@ -217,9 +217,9 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 
 ## 版本路线图（Roadmap）
 
-- **v1.0.0（当前正式版）**：Android & Web 全功能手写批注与离线研学工作台
-- **v1.1.0（计划中）**：Windows 原生桌面端应用（独立客户端、桌面端原生网络直连绕过 CORS 与宽屏体验）
-- **v1.2.0（计划中）**：BYOS 云同步扩展（正式接入 Microsoft OneDrive 与 S3 兼容对象存储：阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO）
+- **v1.0.2（当前正式版）**：Android & Web 全功能手写批注与离线研学工作台（已完成五语国际化对齐及移动端手写批注修复）
+- **v1.1.0（计划中）**：液态玻璃（Liquid Glass）UI 动画与面板透明度/模糊强度调节（分层渲染，兼顾 Android WebView 流畅度）
+- **v1.2.0（计划中）**：Windows 桌面端上线（基于 **Electron** 封装，产出 `.exe` 安装包，支持原生直连绕过 CORS 与宽屏体验）及 BYOS 云同步扩展（正式接入 **Microsoft OneDrive** 与 **S3 兼容对象存储**：阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO）
 
 ---
 
