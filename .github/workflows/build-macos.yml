@@ -1,0 +1,70 @@
+name: Build macOS DMGs
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Build ad-hoc signed DMGs for Apple Silicon and Intel
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          VITE_BASE: './'
+        run: pnpm desktop:build:mac
+
+      - name: Verify both disk images, signatures, and architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          detach_dmg() {
+            local target="$1"
+            hdiutil detach "$target" || hdiutil detach -force "$target"
+          }
+          version=$(node -p "require('./electron/app/package.json').version")
+          for arch in arm64 x64; do
+            image="dist-electron/Folio-v${version}-mac-${arch}.dmg"
+            hdiutil verify "$image"
+            mount=$(mktemp -d)
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
+            trap 'detach_dmg "$mount"' EXIT
+            contents="$mount/Folio.app/Contents"
+            test -s "$contents/Resources/app.asar"
+            test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = com.latescent.folio
+            lipo "$contents/MacOS/Folio" -verify_arch "${arch/x64/x86_64}"
+            codesign --verify --deep --strict "$mount/Folio.app"
+            detach_dmg "$mount"
+            trap - EXIT
+          done
+
+      - name: Include first-launch guidance
+        run: |
+          cp electron/First-launch.md dist-electron/
+          cat electron/First-launch.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Folio-macOS
+          path: |
+            dist-electron/*.dmg
+            dist-electron/First-launch.md
+          compression-level: 0
+          if-no-files-found: error
