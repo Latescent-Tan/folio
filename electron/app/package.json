@@ -1,0 +1,11 @@
+{
+  "name": "folio",
+  "productName": "Folio",
+  "version": "1.1.0-step.1",
+  "description": "Folio — Your quiet space to annotate and connect.",
+  "author": "篆冷香迟 (Latescent.Tan)",
+  "license": "MIT",
+  "private": true,
+  "type": "commonjs",
+  "main": "out/main.js"
+}

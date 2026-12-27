@@ -15,7 +15,33 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "desktop:compile": "tsc -p electron/tsconfig.json",
+    "desktop:dev": "pnpm desktop:compile && node electron/dev.mjs",
+    "desktop:build:mac": "pnpm desktop:compile && pnpm build && electron-builder --mac dmg --arm64 --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.latescent.folio",
+    "productName": "Folio",
+    "directories": {
+      "app": "electron/app",
+      "output": "dist-electron"
+    },
+    "files": [
+      "out/*.js",
+      "!**/node_modules/**",
+      { "from": "../../dist", "to": "dist", "filter": ["**/*"] }
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Folio-v${version}-mac-${arch}.dmg",
+      "category": "public.app-category.productivity",
+      "icon": "public/icons/icon-512.png"
+    }
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
@@ -50,9 +76,12 @@
     "@capacitor/cli": "^7.6.11",
     "@tailwindcss/vite": "^4.0.14",
     "@types/dompurify": "^3.2.0",
+    "@types/node": "^24.19.5",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "fake-indexeddb": "^6.2.9",
     "tailwindcss": "^4.0.14",
     "typescript": "^5.7.3",
