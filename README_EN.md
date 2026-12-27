@@ -8,12 +8,18 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.0.2-0B57D0?style=flat-square" alt="Version: v1.0.2" />
-  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android" />
+  <img src="https://img.shields.io/badge/Version-v1.1.0-0B57D0?style=flat-square" alt="Version: v1.1.0" />
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
-> **Platforms** · Web, iPhone and iPad via Safari or a Home Screen web app, and Android (Capacitor 7, OkHttp 4, Android System WebView 70+).
+> **Platforms** · Web, iPhone and iPad via Safari or a Home Screen web app (PWA), Android (Capacitor 7, OkHttp 4, Android System WebView 70+), and macOS (Electron `.dmg`).
+
+### Download & Usage (v1.1.0)
+
+- **Android**: Download the same-signature upgrade package `Folio-v1.1.0-android.apk` from [GitHub Releases](https://github.com/Latescent-Tan/folio/releases).
+- **macOS**: Download the `.dmg` installer (Electron-based, standalone with local data persistence) from [GitHub Releases](https://github.com/Latescent-Tan/folio/releases) and drag Folio into **Applications**.
+- **Web / iPhone / iPad (PWA)**: Open [https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/) in Safari and choose **Share → Add to Home Screen** for offline use.
 
 ### [Open Folio](https://latescent-tan.github.io/folio/) on iPhone or iPad
 
@@ -117,6 +123,11 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
 - **Route Keep-Alive**: Switching tabs preserves drafts, active streaming answers, canvas state, and scroll positions.
 - **Adaptive Layouts**: Pinned 6-slot bottom bar on phones, centered reading flow on tablet portrait, dual-column workspace with a collapsible sidebar on tablet landscape / desktop, and native `WindowInsetsCompat` adaptation for gesture vs. 3-button navigation.
 - **Legacy WebView Compatibility**: Targets `Chrome 70+` / `Android System WebView 70+` with the legacy `pdfjs-dist` build, startup polyfills, and an ES5 fallback error panel.
+- **What's New in v1.1.0**:
+  - **macOS Desktop Support (Electron)**: `.dmg` installer for standalone execution and local data persistence.
+  - **iPhone / iPad Adaptation**: Refined iOS / iPadOS viewport layout, safe-area handling, and touch interactions.
+  - **Offline Reading (PWA)**: Web offline caching and downloadable offline document components.
+  - **Liquid Glass Dock**: Redesigned Liquid Glass bottom navigation bar with adjustable opacity and blur intensity.
 
 ---
 
@@ -226,8 +237,8 @@ No private client secrets are shipped in Folio. Create your own OAuth client in 
 
 ## Roadmap
 
-- **v1.0.2 (Current Stable)**: Full-featured Android & Web handwriting annotation and offline study workspace (completed 5-language i18n alignment and mobile handwriting annotation fixes)
-- **v1.1.0 (In development)** includes an iPhone and iPad Home Screen web app, offline document tools and an adjustable Liquid Glass interface.
+- **v1.1.0 (Current Stable)**: macOS desktop app (Electron `.dmg`), iPhone / iPad viewport & safe-area adaptation, PWA offline reading cache, and Liquid Glass bottom navigation bar with adjustable opacity/blur intensity
+- **v1.0.2 (Released)**: Full-featured Android & Web handwriting annotation and offline study workspace (completed 5-language i18n alignment and mobile handwriting annotation fixes)
 - **v1.2.0 (Planned)**: Windows desktop release (packaged with **Electron** into an `.exe` installer, with native direct networking bypassing CORS and a widescreen experience) and BYOS cloud sync expansion (official support for **Microsoft OneDrive** and **S3-compatible object storage**: Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO)
 
 ---

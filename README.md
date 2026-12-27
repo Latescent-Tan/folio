@@ -8,12 +8,18 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.0.2-0B57D0?style=flat-square" alt="Version: v1.0.2" />
-  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android" />
+  <img src="https://img.shields.io/badge/Version-v1.1.0-0B57D0?style=flat-square" alt="Version: v1.1.0" />
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
-> **支持平台** · Web、iPhone 和 iPad 的 Safari / 主屏幕网页应用、Android（Capacitor 7 + OkHttp 4，兼容 Android System WebView 70+）
+> **支持平台** · Web、iPhone 和 iPad 的 Safari / 主屏幕网页应用（PWA）、Android（Capacitor 7 + OkHttp 4，兼容 Android System WebView 70+）、macOS（Electron `.dmg`）
+
+### 多端下载与使用方式（v1.1.0）
+
+- **Android**：前往 [GitHub Releases](https://github.com/Latescent-Tan/folio/releases) 下载同签名升级包 `Folio-v1.1.0-android.apk`。
+- **macOS**：前往 [GitHub Releases](https://github.com/Latescent-Tan/folio/releases) 下载 `.dmg` 安装包（基于 Electron，独立运行与本地数据持久化），拖入 `Applications`（应用程序）即可使用。
+- **Web / iPhone / iPad（PWA）**：访问在线版 [https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/)，在 Safari 中点击「分享 → 添加到主屏幕」即可离线使用。
 
 ### 在 iPhone 和 iPad 上[打开 Folio](https://latescent-tan.github.io/folio/)
 
@@ -117,6 +123,11 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 - **全站切页保活**：切换导航不丢草稿、生成进度与滚动位置。
 - **多形态自适应**：手机固定 6 格底栏、平板竖屏居中阅读流、平板横屏 / 桌面宽屏双栏工作区与丝滑可收起侧边栏；Android 原生 `WindowInsetsCompat` 实时适配手势导航与经典三按键导航。
 - **老设备兼容**：构建目标兼容 `Chrome 70+` / `Android System WebView 70+`，内置 `pdfjs-dist` legacy 引擎、前置 polyfill 与 ES5 报错兜底面板。
+- **v1.1.0 更新亮点**：
+  - **macOS 桌面端支持（Electron）**：提供 `.dmg` 安装包，支持独立运行与本地数据持久化。
+  - **iPhone / iPad 适配**：优化 iOS / iPadOS 视口布局、安全区与触控交互。
+  - **离线阅读（PWA）**：支持网页端离线缓存与文档组件按需下载离线阅读。
+  - **液态玻璃底栏**：全新 Liquid Glass 风格底部导航栏，支持调节透明度与模糊强度。
 
 ---
 
@@ -226,8 +237,8 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 
 ## 版本路线图（Roadmap）
 
-- **v1.0.2（当前正式版）**：Android & Web 全功能手写批注与离线研学工作台（已完成五语国际化对齐及移动端手写批注修复）
-- **v1.1.0（开发中）** 包含 iPhone / iPad 主屏幕网页应用、离线文档组件和可调节的液态玻璃界面。
+- **v1.1.0（当前正式版）**：上线 macOS 桌面端（Electron `.dmg`）、iPhone / iPad 视口与安全区适配、PWA 离线阅读缓存以及液态玻璃（Liquid Glass）底栏与透明度/模糊强度调节
+- **v1.0.2（已发布）**：Android & Web 全功能手写批注与离线研学工作台（已完成五语国际化对齐及移动端手写批注修复）
 - **v1.2.0（计划中）**：Windows 桌面端上线（基于 **Electron** 封装，产出 `.exe` 安装包，支持原生直连绕过 CORS 与宽屏体验）及 BYOS 云同步扩展（正式接入 **Microsoft OneDrive** 与 **S3 兼容对象存储**：阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO）
 
 ---
