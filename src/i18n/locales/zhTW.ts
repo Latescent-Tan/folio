@@ -227,7 +227,7 @@ export const zhTW: Record<TranslationKey, string> = {
   'more.webViewLabel': '建議核心',
   'more.webViewValue': 'Android System WebView 80+ / 現代桌面瀏覽器',
   'more.windowsLabel': 'Windows 桌面端',
-  'more.windowsValue': 'Windows 10 / 11（Chrome / Edge 瀏覽器直接使用）',
+  'more.windowsValue': 'macOS（Apple Silicon & Intel 原生端）/ Windows（Chrome / Edge 瀏覽器）',
   'more.offlineLabel': '運作特性',
   'more.offlineValue': '本機優先（IndexedDB），支援離線閱讀、批註與檢視錯題',
 

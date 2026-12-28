@@ -237,7 +237,7 @@ export const zhCN = {
   'more.webViewLabel': '推荐内核',
   'more.webViewValue': 'Android System WebView 80+ / 现代桌面浏览器',
   'more.windowsLabel': 'Windows 桌面端',
-  'more.windowsValue': 'Windows 10 / 11（Chrome / Edge 浏览器直接使用）',
+  'more.windowsValue': 'macOS（Apple Silicon & Intel 原生端）/ Windows（Chrome / Edge 浏览器）',
   'more.offlineLabel': '运行特性',
   'more.offlineValue': '本地优先（IndexedDB），支持离线阅读、批注与查看错题',
 

@@ -227,7 +227,7 @@ export const ru: Record<TranslationKey, string> = {
   'more.webViewLabel': 'Движок',
   'more.webViewValue': 'Android System WebView 80+ / совр. браузеры',
   'more.windowsLabel': 'Windows',
-  'more.windowsValue': 'Windows 10 / 11 (Chrome / Edge)',
+  'more.windowsValue': 'macOS (Apple Silicon & Intel) / Windows (Chrome / Edge)',
   'more.offlineLabel': 'Режим работы',
   'more.offlineValue': 'Local-first (IndexedDB), офлайн-чтение и пометки',
 

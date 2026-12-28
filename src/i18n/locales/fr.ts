@@ -227,7 +227,7 @@ export const fr: Record<TranslationKey, string> = {
   'more.webViewLabel': 'Moteur',
   'more.webViewValue': 'Android System WebView 80+ / Navigateurs récents',
   'more.windowsLabel': 'Windows',
-  'more.windowsValue': 'Windows 10 / 11 (Chrome / Edge)',
+  'more.windowsValue': 'macOS (Apple Silicon & Intel natif) / Windows (Chrome / Edge)',
   'more.offlineLabel': 'Fonctionnement',
   'more.offlineValue': 'Local-first (IndexedDB) utilisable hors ligne',
 
