@@ -226,7 +226,7 @@ export const ru: Record<TranslationKey, string> = {
   'more.minAndroidValue': 'Android {ver} (API {sdk}+)',
   'more.webViewLabel': 'Движок',
   'more.webViewValue': 'Android System WebView 80+ / совр. браузеры',
-  'more.windowsLabel': 'Windows',
+  'more.windowsLabel': 'ПК',
   'more.windowsValue': 'macOS (Apple Silicon & Intel) / Windows (Chrome / Edge)',
   'more.offlineLabel': 'Режим работы',
   'more.offlineValue': 'Local-first (IndexedDB), офлайн-чтение и пометки',
