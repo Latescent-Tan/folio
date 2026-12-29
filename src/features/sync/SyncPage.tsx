@@ -40,6 +40,7 @@ import {
 import { isNativeAndroid } from '../../platform/transport';
 import { formatSizeLabel } from '../../services/backup/zipBackupService';
 import { VaultBackupCard } from '../vault/VaultBackupCard';
+import { S3SyncCard } from './S3SyncCard';
 import { formatLocaleDate, useI18n, type TranslationKey } from '../../i18n';
 
 type PendingSyncAction =
@@ -742,6 +743,8 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
 
       {/* 离线 .zip 快捷中转 */}
       <VaultBackupCard onBackupChanged={onDataChanged} />
+
+      <S3SyncCard onDataChanged={onDataChanged} />
 
       {/* 可插拔扩展位说明卡片 */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

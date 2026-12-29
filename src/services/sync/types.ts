@@ -22,6 +22,8 @@ export const LARGE_SYNC_BUNDLE_WARN_KB = 51200; // 50 MB
 export const LOCAL_ONLY_SETTING_KEYS = new Set<string>([
   'syncConfig',
   'syncHistory',
+  's3SyncConfig',
+  'oneDriveSyncConfig',
   'deviceId',
   'betaPenDiagnostics',
   'googleDriveOAuthPending',
