@@ -11,6 +11,7 @@ on:
         options:
           - macos-15
           - macos-15-intel
+          - macos-26-intel
           - macos-latest
   pull_request:
     paths:
@@ -30,7 +31,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    # PRs can build and inspect both architectures on Intel without launching either app.
+    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'macos-26-intel') || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
