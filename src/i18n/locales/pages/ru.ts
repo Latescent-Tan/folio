@@ -507,6 +507,7 @@ export const pagesRu: Record<PagesTranslationKey, string> = {
   'sync.action.overwrite_local_pull.detail': 'Заменит только учебные данные. Ключи API и облака не пострадают.',
   'sync.action.overwrite_local_pull.btn': 'Перезаписать (сохранить ключи)',
   'sync.onedrive.title': 'Microsoft OneDrive',
+  'sync.onedrive.error.unreadableFile': 'Не удалось прочитать локальный файл. Сохраните изменения, закройте все окна Folio, откройте приложение и повторите попытку.',
   'sync.onedrive.refreshHint': 'Если обновить доступ по-прежнему не удаётся, подключите OneDrive заново.',
   'sync.onedrive.replaceBooks': 'В следующих блокнотах изменились страницы ({count}). Я согласен на замену локальных файлов, аннотаций и черновиков более новыми полными копиями из облака.',
   'sync.onedrive.error.summary': 'Операция завершена, но сохранить время и размер на этом устройстве не удалось.',

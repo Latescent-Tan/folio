@@ -532,6 +532,32 @@ describe('OneDrive ZIP and IndexedDB', () => {
     expect(await (await db.pdfDocuments.get(id))?.pdfBlob.text()).toBe('A previous notebook');
   });
 
+  it('compares same-length originals, lists the local title and keeps equal files on the normal merge path', async () => {
+    const id = await db.pdfDocuments.add({ ...document, notebookTemplate: 'lined', updatedAt: 3000 });
+    const preview = await prepareOneDriveRestore(await buildOneDriveBackup(true));
+    expect((await notebookReplacements(preview)).size).toBe(0);
+    await db.pdfDocuments.update(id, { title: 'Local name', updatedAt: 1000, pdfBlob: new Blob(['Lecture 2']) });
+    const approvals = await notebookReplacements(preview);
+    expect(approvals.get(document.uuid)?.title).toBe('Local name');
+    await expect(applyOneDriveRestore(preview)).rejects.toThrow('notebookConflict');
+    await applyOneDriveRestore(preview, db, approvals);
+    expect(await (await db.pdfDocuments.get(id))?.pdfBlob.text()).toBe('Lecture 1');
+    expect((await notebookReplacements(preview)).size).toBe(0);
+  });
+
+  it('cannot bypass notebook consent by adding or removing the notebook template', async () => {
+    const id = await db.pdfDocuments.add({ ...document });
+    const ordinary = await prepareOneDriveRestore(await buildOneDriveBackup(true));
+    await db.pdfDocuments.update(id, { notebookTemplate: 'lined' });
+    await expect(notebookReplacements(ordinary)).rejects.toThrow('notebookConflict');
+    await expect(applyOneDriveRestore(ordinary)).rejects.toThrow('notebookConflict');
+    const notebook = await prepareOneDriveRestore(await buildOneDriveBackup(true));
+    await db.pdfDocuments.update(id, { notebookTemplate: undefined });
+    await expect(notebookReplacements(notebook)).rejects.toThrow('notebookConflict');
+    await expect(applyOneDriveRestore(notebook)).rejects.toThrow('notebookConflict');
+    expect((await db.pdfDocuments.get(id))?.notebookTemplate).toBeUndefined();
+  });
+
   it('rejects invalid insight categories and remotely hosted note images', async () => {
     const archive = await JSZip.loadAsync(await buildOneDriveBackup());
     const manifest = JSON.parse(await archive.file('manifest.json')!.async('string'));

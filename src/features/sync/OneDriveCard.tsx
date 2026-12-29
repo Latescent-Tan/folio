@@ -4,6 +4,7 @@ import { formatLocaleDate, LOCALE_DICTIONARIES, useI18n, type TranslationKey } f
 import { registerBackHandler } from '../../platform/backHandler';
 import { formatSizeLabel } from '../../services/backup/zipBackupService';
 import type { ParsedSyncBundle } from '../../services/sync/types';
+import type { NotebookReplacement } from './onedriveClient';
 import {
   ONEDRIVE_SESSION_KEY, clearSession, closePopup, createAuthorization, launchOneDrive,
   needsRefresh, oneDriveRedirectUri, readSession, refreshSession, requestTokens,
@@ -16,7 +17,7 @@ type Preview = {
   bundle: ParsedSyncBundle;
   size: number;
   owner: OneDriveSession;
-  replacements: Map<string, string>;
+  replacements: Map<string, NotebookReplacement>;
 };
 
 function requireNetwork() {
@@ -130,6 +131,10 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     } catch (reason) {
       if (controller.signal.aborted) return;
       let code = reason instanceof Error ? reason.message : 'failed';
+      if (reason instanceof Error) {
+        if (['NotFoundError', 'NotReadableError'].includes(reason.name)) code = 'unreadableFile';
+        if (['QuotaExceededError', 'DatabaseClosedError'].includes(reason.name)) code = 'storage';
+      }
       const latest = readSession();
       if (code !== 'storage' && !sessionMatches(current.current, latest)) {
         switchSession(latest);
@@ -291,6 +296,8 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
       const owner = current.current;
       const blob = await getBackup(token, signal);
       const bundle = await prepareOneDriveRestore(blob);
+      if (signal.aborted || !root.current?.getClientRects().length) return;
+      requireClosedReader(bundle);
       const replacements = await notebookReplacements(bundle);
       // More is kept mounted when navigating away. Never cover another page with a dialog.
       if (!signal.aborted && sessionMatches(owner) && root.current?.getClientRects().length) {
@@ -351,8 +358,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
       {preview && (
         <OneDriveRestoreDialog
           size={preview.size} onCancel={() => setPreview(null)} onConfirm={confirmRestore}
-          books={preview.bundle.data.pdfDocuments.filter((doc) => preview.replacements.has(doc.uuid))
-            .map((doc) => doc.title || doc.fileName)}
+          books={Array.from(preview.replacements.values(), (entry) => entry.title)}
         />
       )}
     </section>

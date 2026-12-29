@@ -507,6 +507,7 @@ export const pagesFr: Record<PagesTranslationKey, string> = {
   'sync.action.overwrite_local_pull.detail': 'Remplace uniquement les données d’étude. Vos clés API et identifiants restent intacts.',
   'sync.action.overwrite_local_pull.btn': 'Écraser (garder clés)',
   'sync.onedrive.title': 'Microsoft OneDrive',
+  'sync.onedrive.error.unreadableFile': 'Un fichier local est illisible. Enregistrez votre travail, fermez toutes les fenêtres de Folio, puis rouvrez Folio et réessayez.',
   'sync.onedrive.refreshHint': 'Si l’accès ne peut toujours pas être renouvelé, reconnectez-vous à OneDrive.',
   'sync.onedrive.replaceBooks': 'La pagination a changé dans les carnets suivants ({count}). J’accepte de remplacer les fichiers, les annotations et les brouillons locaux par leurs versions complètes plus récentes dans le cloud.',
   'sync.onedrive.error.summary': 'Opération terminée. La date et la taille n’ont pas pu être enregistrées sur cet appareil.',

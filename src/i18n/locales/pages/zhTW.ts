@@ -507,6 +507,7 @@ export const pagesZhTW: Record<PagesTranslationKey, string> = {
   'sync.action.overwrite_local_pull.detail': '僅清空並替換本機學習資料（錯題/筆記/文件/批註/語音/速覽圖/洞察），絕對保留本機原有的 API Key、雲端帳號密碼與診斷開關。',
   'sync.action.overwrite_local_pull.btn': '確認覆蓋本機（保留金鑰）',
   'sync.onedrive.title': 'Microsoft OneDrive',
+  'sync.onedrive.error.unreadableFile': '無法讀取本機原檔。請先儲存變更，關閉所有 Folio 視窗後重新開啟，再試一次。',
   'sync.onedrive.refreshHint': '若仍無法更新授權，請重新連接 OneDrive。',
   'sync.onedrive.replaceBooks': '以下 {count} 本手寫筆記本的頁面已變更。我同意以較新的雲端原檔、註記和草稿整本取代本機版本。',
   'sync.onedrive.error.summary': '操作已完成，但此裝置未儲存最新的時間和大小。',

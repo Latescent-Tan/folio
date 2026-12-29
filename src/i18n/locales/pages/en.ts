@@ -507,6 +507,7 @@ export const pagesEn: Record<PagesTranslationKey, string> = {
   'sync.action.overwrite_local_pull.detail': 'Replaces local study data only. Your API keys, cloud credentials, and diagnostic toggles remain completely untouched.',
   'sync.action.overwrite_local_pull.btn': 'Overwrite Local (Keep Keys)',
   'sync.onedrive.title': 'Microsoft OneDrive',
+  'sync.onedrive.error.unreadableFile': 'A local file could not be read. Save your work, close all Folio windows, reopen Folio and try again.',
   'sync.onedrive.refreshHint': 'If access still cannot be refreshed, reconnect to OneDrive.',
   'sync.onedrive.replaceBooks': 'The pages in these notebooks have changed ({count}). I agree to replace their local files, annotations and scratchpads with the newer complete cloud copies.',
   'sync.onedrive.error.summary': 'The operation completed, but the latest time and size could not be saved on this device.',

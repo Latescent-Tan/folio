@@ -1,3 +1,4 @@
+import Dexie from 'dexie';
 import JSZip from 'jszip';
 import { db, makePageKey, type StudyWorkbenchDB } from '../../db/database';
 import {
@@ -344,12 +345,16 @@ function checkZipEntry(entry: JSZip.JSZipObject, size: number, crc: number): Pro
   });
 }
 
+function readBlob(blob: Blob): Promise<ArrayBuffer> {
+  return typeof blob.arrayBuffer === 'function'
+    ? blob.arrayBuffer()
+    : new Response(blob).arrayBuffer(); // WebView 70
+}
+
 async function checkBackupZip(blob: Blob): Promise<ArrayBuffer> {
   checkBackupSize(blob.size);
   try {
-    const buffer = typeof blob.arrayBuffer === 'function'
-      ? await blob.arrayBuffer()
-      : await new Response(blob).arrayBuffer(); // WebView 70
+    const buffer = await readBlob(blob);
     const files = readBackupDirectory(buffer);
     const zip = await JSZip.loadAsync(buffer);
     const paths = new Set<string>();
@@ -492,6 +497,24 @@ export async function prepareOneDriveRestore(blob: Blob): Promise<ParsedSyncBund
 }
 
 type InkPage = PdfPageAnnotationRecord | PdfScratchpadRecord;
+export interface NotebookReplacement {
+  version: string;
+  title: string;
+}
+
+// A page deletion and insertion can leave the PDF's length unchanged. Compare
+// actual originals when available, without allocating two copies of a large file.
+async function sameNotebookFile(a: Blob, b: Blob): Promise<boolean> {
+  if (a.size !== b.size) return false;
+  const block = 1024 * 1024;
+  for (let start = 0; start < a.size; start += block) {
+    const [first, second] = await Promise.all([a, b].map(async (blob) =>
+      new Uint8Array(await readBlob(blob.slice(start, start + block)))));
+    if (first.length !== second.length) return false;
+    for (let i = 0; i < first.length; i++) if (first[i] !== second[i]) return false;
+  }
+  return true;
+}
 
 function elementIds(page: InkPage): string[] {
   const ids = page.strokes.map((stroke) => stroke.id);
@@ -505,9 +528,11 @@ function elementIds(page: InkPage): string[] {
 // V2 identifies a page by position. Deleting a page and adding a blank one
 // can move existing strokes even when the final number of pages is unchanged.
 export async function notebookReplacements(bundle: ParsedSyncBundle, targetDb = db) {
-  const changes = new Map<string, string>();
-  const books = bundle.data.pdfDocuments.filter((doc) => doc.notebookTemplate && !doc.deletedAt);
-  if (!books.length) return changes;
+  const changes = new Map<string, NotebookReplacement>();
+  const documents = bundle.data.pdfDocuments.filter((doc) => !doc.deletedAt);
+  if (!documents.length) return changes;
+  const existing = await targetDb.pdfDocuments.where('uuid').anyOf(documents.map((doc) => doc.uuid)).toArray();
+  const byId = new Map(existing.map((doc) => [doc.uuid, doc]));
   const remotePages = new Map<string, InkPage[]>();
   for (const pages of [bundle.data.pdfPageAnnotations, bundle.data.pdfScratchpads]) {
     for (const page of pages) {
@@ -517,9 +542,11 @@ export async function notebookReplacements(bundle: ParsedSyncBundle, targetDb = 
       remotePages.set(page.docUuid, group);
     }
   }
-  for (const book of books) {
-    const local = await targetDb.pdfDocuments.where('uuid').equals(book.uuid).first();
+  for (const book of documents) {
+    const local = byId.get(book.uuid);
     if (!local || local.deletedAt) continue;
+    if ((local.notebookTemplate ?? null) !== (book.notebookTemplate ?? null)) throw new Error('notebookConflict');
+    if (!book.notebookTemplate) continue;
     const annotations = await targetDb.pdfPageAnnotations.where('docUuid').equals(book.uuid).toArray();
     const drafts = await targetDb.pdfScratchpads.where('docUuid').equals(book.uuid).toArray();
     const locations = new Map<string, number>();
@@ -528,9 +555,9 @@ export async function notebookReplacements(bundle: ParsedSyncBundle, targetDb = 
     }
     // A deleted page may have been the only ink-bearing page. In that case
     // no surviving stroke ID can reveal the change in the underlying notebook.
-    const remoteSize = book.blobPath && bundle.blobs[book.blobPath]?.size;
-    const differentFile = remoteSize && local.pdfBlob?.size
-      ? remoteSize !== local.pdfBlob.size
+    const original = book.blobPath && bundle.blobs[book.blobPath];
+    const differentFile = original && local.pdfBlob?.size
+      ? !await Dexie.waitFor(sameNotebookFile(original, local.pdfBlob))
       : book.fileSizeKB > 0 && local.fileSizeKB > 0 && book.fileSizeKB !== local.fileSizeKB;
     let shifted = book.pageCount !== local.pageCount || differentFile;
     let latest = local.updatedAt;
@@ -544,11 +571,12 @@ export async function notebookReplacements(bundle: ParsedSyncBundle, targetDb = 
     if (!book.hasBlob || book.updatedAt <= latest) throw new Error('notebookConflict');
     // A remote edit may be older than the newest local timestamp. Check each
     // row's version independently instead of binding consent to just a maximum.
-    const version = (page: InkPage) => [page.pageKey, page.updatedAt, page.deletedAt];
-    changes.set(book.uuid, JSON.stringify([
-      local.updatedAt, local.pageCount, local.pdfBlob?.size,
-      annotations.map(version), drafts.map(version),
-    ]));
+    const pageVersion = (page: InkPage) => [page.pageKey, page.updatedAt, page.deletedAt];
+    const version = JSON.stringify([
+      local.updatedAt, local.pageCount, local.pdfBlob?.size, local.title, local.fileName,
+      annotations.map(pageVersion), drafts.map(pageVersion),
+    ]);
+    changes.set(book.uuid, { version, title: local.title || local.fileName });
   }
   return changes;
 }
@@ -557,14 +585,14 @@ export async function notebookReplacements(bundle: ParsedSyncBundle, targetDb = 
 export async function applyOneDriveRestore(
   bundle: ParsedSyncBundle,
   targetDb: StudyWorkbenchDB = db,
-  confirmed: ReadonlyMap<string, string> = new Map(),
+  confirmed: ReadonlyMap<string, NotebookReplacement> = new Map(),
 ): Promise<SyncMergeReport> {
   const tables = [...RESTORE_TABLES.map((key) => targetDb[key]), targetDb.appSettings];
   return targetDb.transaction('rw', tables, async () => {
     // Only replace a page set explicitly listed in the confirmation. The outer
     // transaction rolls back the entire operation if either recheck or merge fails.
-    for (const [uuid, version] of await notebookReplacements(bundle, targetDb)) {
-      if (confirmed.get(uuid) !== version) throw new Error('notebookConflict');
+    for (const [uuid, replacement] of await notebookReplacements(bundle, targetDb)) {
+      if (confirmed.get(uuid)?.version !== replacement.version) throw new Error('notebookConflict');
       await targetDb.pdfPageAnnotations.where('docUuid').equals(uuid).delete();
       await targetDb.pdfScratchpads.where('docUuid').equals(uuid).delete();
     }

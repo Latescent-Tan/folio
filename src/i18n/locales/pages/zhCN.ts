@@ -522,6 +522,7 @@ export const pagesZhCN = {
   'sync.action.overwrite_local_pull.detail': '仅清空并替换本机学习数据（错题/笔记/文档/批注/语音/速览图/洞察），绝对保留本机原有的 API Key、网盘账号密码与诊断开关。',
   'sync.action.overwrite_local_pull.btn': '确认覆盖本地（保留密钥）',
   'sync.onedrive.title': 'Microsoft OneDrive',
+  'sync.onedrive.error.unreadableFile': '无法读取本机原文件。请先保存更改，关闭所有 Folio 窗口后重新打开，再重试。',
   'sync.onedrive.refreshHint': '若授权仍无法刷新，请重新连接 OneDrive。',
   'sync.onedrive.replaceBooks': '以下 {count} 本手写本的页面已更改。我同意用较新的云端原件、批注和草稿整本替换本机版本。',
   'sync.onedrive.error.summary': '操作已完成，但本机没有保存最新的时间和大小。',
