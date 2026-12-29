@@ -10,15 +10,23 @@ import {
   reserveAuthWindow, saveSession, sessionMatches, takeAuthorizationCode, validateClientId,
   type OneDriveSession, type PendingAuthorization,
 } from './onedriveAuth';
-import {
-  applyOneDriveRestore, buildOneDriveBackup, getBackup, prepareOneDriveRestore, putBackup,
-} from './onedriveClient';
 
 type Operation = 'connect' | 'upload' | 'download' | 'merge' | 'refresh';
-type Preview = { bundle: ParsedSyncBundle; size: number; owner: OneDriveSession };
+type Preview = {
+  bundle: ParsedSyncBundle;
+  size: number;
+  owner: OneDriveSession;
+  replacements: Map<string, string>;
+};
 
 function requireNetwork() {
   if (navigator.onLine === false) throw new Error('offline');
+}
+
+// Local notes and the sign-in callback do not need the Graph and ZIP implementation.
+function loadTransfers() {
+  requireNetwork();
+  return import('./onedriveClient').catch(() => { throw new Error('network'); });
 }
 
 // Document Studio is kept alive behind More. Its current page and scratchpad
@@ -267,7 +275,8 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
 
   function upload() {
     void perform('upload', async (signal) => {
-      requireNetwork();
+      const { buildOneDriveBackup, putBackup } = await loadTransfers();
+      if (signal.aborted) return;
       const blob = await buildOneDriveBackup(includeOriginals);
       const token = await authorized(signal);
       await putBackup(token, blob, signal);
@@ -277,14 +286,16 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
 
   function download() {
     void perform('download', async (signal) => {
+      const { getBackup, prepareOneDriveRestore, notebookReplacements } = await loadTransfers();
       const token = await authorized(signal);
       const owner = current.current;
       const blob = await getBackup(token, signal);
       const bundle = await prepareOneDriveRestore(blob);
+      const replacements = await notebookReplacements(bundle);
       // More is kept mounted when navigating away. Never cover another page with a dialog.
       if (!signal.aborted && sessionMatches(owner) && root.current?.getClientRects().length) {
         requireClosedReader(bundle);
-        setPreview({ bundle, size: blob.size, owner });
+        setPreview({ bundle, size: blob.size, owner, replacements });
       }
     });
   }
@@ -293,9 +304,12 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     if (!preview) return;
     void perform('merge', async (signal) => {
       setPreview(null);
+      // The download already loaded this module. Confirmation can finish offline.
+      const { applyOneDriveRestore } = await import('./onedriveClient');
+      if (signal.aborted) return;
       if (!sessionMatches(preview.owner)) throw new Error('expired');
       requireClosedReader(preview.bundle);
-      const result = await applyOneDriveRestore(preview.bundle);
+      const result = await applyOneDriveRestore(preview.bundle, undefined, preview.replacements);
       onDataChanged();
       setMissingDocs(result.missingBlobDocs);
       record('restored', preview.size, signal);
@@ -322,6 +336,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
         clientId={clientId} redirectUri={oneDriveRedirectUri()}
         connected={Boolean(session.tokens)} expired={expired}
         pending={Boolean(pending)} busy={Boolean(busy || preview)}
+        signInLink={error === 'popup' ? pending?.url : undefined}
         includeOriginals={includeOriginals} onIncludeOriginalsChange={setIncludeOriginals}
         onClientIdChange={(value) => { setClientId(value); setError(null); setNotice(null); }}
         onConnect={() => connect()} onReopen={() => { if (pending) connect(pending); }}
@@ -334,7 +349,11 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
         error={error} notice={notice}
       />
       {preview && (
-        <OneDriveRestoreDialog size={preview.size} onCancel={() => setPreview(null)} onConfirm={confirmRestore} />
+        <OneDriveRestoreDialog
+          size={preview.size} onCancel={() => setPreview(null)} onConfirm={confirmRestore}
+          books={preview.bundle.data.pdfDocuments.filter((doc) => preview.replacements.has(doc.uuid))
+            .map((doc) => doc.title || doc.fileName)}
+        />
       )}
     </section>
   );
@@ -346,6 +365,7 @@ interface OneDriveControlsProps {
   connected: boolean;
   expired: boolean;
   pending: boolean;
+  signInLink?: string;
   busy: boolean;
   includeOriginals: boolean;
   onIncludeOriginalsChange: (value: boolean) => void;
@@ -448,10 +468,17 @@ function OneDriveControls(props: OneDriveControlsProps) {
             <button type="submit" disabled={busy} className={oneDrivePrimary}>
               {t('sync.onedrive.finish')}
             </button>
-            <button type="button" disabled={busy} onClick={props.onReopen} className={oneDriveSecondary}>
-              <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
-              {t('sync.onedrive.openAuth')}
-            </button>
+            {props.signInLink && !busy ? (
+              <a href={props.signInLink} target="_blank" rel="noopener noreferrer" className={oneDriveSecondary}>
+                <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {t('sync.onedrive.openAuth')}
+              </a>
+            ) : (
+              <button type="button" disabled={busy} onClick={props.onReopen} className={oneDriveSecondary}>
+                <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {t('sync.onedrive.openAuth')}
+              </button>
+            )}
             <button type="button" disabled={busy} onClick={props.onCancel} className={oneDriveSecondary}>
               {t('sync.onedrive.cancel')}
             </button>
@@ -548,6 +575,9 @@ function OneDriveSummary({
       {error && (
         <p role="alert" className="rounded-xl bg-[var(--sem-danger-bg)] px-3 py-2.5 text-xs leading-relaxed text-[var(--sem-danger-fg)]">
           {t(errorKey)}
+          {expiresAt && needsRefresh(expiresAt) && (error === 'network' || error === 'retry') && (
+            <span className="block">{t('sync.onedrive.refreshHint')}</span>
+          )}
         </p>
       )}
       {notice && (!error || error === 'summary') && (
@@ -566,8 +596,9 @@ function OneDriveSummary({
   );
 }
 
-function OneDriveRestoreDialog({ size, onCancel, onConfirm }: {
+function OneDriveRestoreDialog({ size, books, onCancel, onConfirm }: {
   size: number;
+  books: string[];
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -575,7 +606,7 @@ function OneDriveRestoreDialog({ size, onCancel, onConfirm }: {
   const title = useId();
   const detail = useId();
   const cancel = useRef<HTMLButtonElement>(null);
-  const confirm = useRef<HTMLButtonElement>(null);
+  const [approved, setApproved] = useState(false);
   useEffect(() => registerBackHandler(() => {
     // More keeps hidden subpages mounted. Let the visible page handle Back.
     if (!cancel.current?.getClientRects().length) return false;
@@ -598,7 +629,9 @@ function OneDriveRestoreDialog({ size, onCancel, onConfirm }: {
         if (event.key === 'Escape') onCancel();
         if (event.key === 'Tab') {
           event.preventDefault();
-          (event.target === cancel.current ? confirm : cancel).current?.focus();
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input:enabled, button:enabled'));
+          const index = controls.indexOf(event.target as HTMLElement);
+          controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
         }
       }}
     >
@@ -615,6 +648,20 @@ function OneDriveRestoreDialog({ size, onCancel, onConfirm }: {
         <p className="mt-2 text-xs text-[var(--text-secondary)]">
           {t('sync.onedrive.size')} <strong>{formatSizeLabel(size / 1024)}</strong>
         </p>
+        {books.length > 0 && (
+          <div className="mt-3 rounded-xl bg-[var(--sem-warn-bg)] p-3 text-xs leading-relaxed text-[var(--sem-warn-fg)]">
+            <label className="flex min-h-11 items-start gap-2">
+              <input
+                type="checkbox" className="mt-0.5 h-4 w-4 shrink-0"
+                checked={approved} onChange={(event) => setApproved(event.target.checked)}
+              />
+              {t('sync.onedrive.replaceBooks', { count: books.length })}
+            </label>
+            <ul className="mt-1 max-h-24 list-disc overflow-auto pl-5">
+              {books.map((book, index) => <li key={index}>{book}</li>)}
+            </ul>
+          </div>
+        )}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             type="button" ref={cancel} onClick={onCancel}
@@ -623,8 +670,8 @@ function OneDriveRestoreDialog({ size, onCancel, onConfirm }: {
             {t('sync.onedrive.cancel')}
           </button>
           <button
-            type="button" ref={confirm} onClick={onConfirm}
-            className="min-h-11 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)]"
+            type="button" disabled={books.length > 0 && !approved} onClick={onConfirm}
+            className="min-h-11 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
           >
             {t('sync.onedrive.confirmRestore')}
           </button>

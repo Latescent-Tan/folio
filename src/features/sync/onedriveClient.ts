@@ -1,6 +1,8 @@
 import JSZip from 'jszip';
 import { db, makePageKey, type StudyWorkbenchDB } from '../../db/database';
-import { ERROR_REASONS, type AppSetting } from '../../db/types';
+import {
+  ERROR_REASONS, type AppSetting, type PdfPageAnnotationRecord, type PdfScratchpadRecord,
+} from '../../db/types';
 import { SUPPORTED_LOCALES } from '../../i18n/types';
 import {
   applyBundleToDatabase,
@@ -225,9 +227,20 @@ export async function buildOneDriveBackup(includeOriginalFiles = false): Promise
     includeOriginalFiles,
     sourceKind: 'cloud_sync',
   }));
+  // Legacy imports can use titles or other non-ASCII document IDs. Keep the
+  // database IDs but never allow them to supply an unsafe path to JSZip.
+  if (!Object.keys(bundle.blobs).every(isOneDriveBlobPath)) {
+    const files: Record<string, Blob> = {};
+    bundle.data.pdfDocuments.forEach((doc, index) => {
+      if (!doc.hasBlob || !doc.blobPath) return;
+      const path = indexedBlobPath(index);
+      files[path] = bundle.blobs[doc.blobPath];
+      doc.blobPath = path;
+    });
+    bundle.blobs = files;
+  }
   validateOneDriveBundle(bundle);
   const paths = Object.keys(bundle.blobs);
-  if (!paths.every(isOneDriveBlobPath)) throw new Error('invalidBackup');
   const blobBytes = paths.reduce((sum, path) => sum + bundle.blobs[path].size, 0);
   const databaseBytes = new Blob([JSON.stringify(bundle.data)]).size;
   checkOneDriveBundleSize(databaseBytes, blobBytes, paths.length);
@@ -247,6 +260,10 @@ function checkOneDriveBundleSize(databaseBytes: number, blobBytes: number, blobC
 
 function isOneDriveBlobPath(path: string): boolean {
   return path.length <= 255 && /^blobs\/[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/.test(path);
+}
+
+function indexedBlobPath(index: number): string {
+  return `blobs/folio-document-${index}.bin`;
 }
 
 // Folio writes single-disk ZIP32 with ASCII paths, no comments or extra fields.
@@ -426,8 +443,8 @@ function validateOneDriveBundle({ manifest, data, blobs }: ParsedSyncBundle): vo
       textList(card.relatedTags) && Array.isArray(card.refs) &&
       card.refs.every((ref) => ref && strings(ref.uuid, ref.kind, ref.label)));
   }
-  const docs = new Set<string>();
-  for (const doc of data.pdfDocuments) {
+  const docs = new Map<string, number>();
+  for (const [index, doc] of data.pdfDocuments.entries()) {
     // The reader allocates an array of labels for every page.
     if (typeof doc.pageCount === 'number' && doc.pageCount > 100_000) throw new Error('tooLarge');
     requireBackup(strings(doc.title, doc.fileName) && Number.isSafeInteger(doc.pageCount) &&
@@ -441,16 +458,16 @@ function validateOneDriveBundle({ manifest, data, blobs }: ParsedSyncBundle): vo
       (doc.tags == null || textList(doc.tags)));
     if (doc.hasBlob) {
       requireBackup(!doc.deletedAt && typeof doc.blobPath === 'string' &&
-        doc.blobPath.startsWith('blobs/' + doc.uuid + '.') &&
+        (doc.blobPath.startsWith('blobs/' + doc.uuid + '.') || doc.blobPath === indexedBlobPath(index)) &&
         blobs[doc.blobPath]?.size > 0);
     } else {
       requireBackup(!doc.blobPath && (doc.deletedAt || doc.missingOriginalBlob));
     }
-    docs.add(doc.uuid);
+    docs.set(doc.uuid, doc.notebookTemplate ? doc.pageCount : Infinity);
   }
   for (const pages of [data.pdfPageAnnotations, data.pdfScratchpads]) {
     for (const page of pages) {
-      requireBackup(docs.has(page.docUuid) && Number.isSafeInteger(page.pageNumber) &&
+      requireBackup(page.pageNumber <= (docs.get(page.docUuid) ?? 0) && Number.isSafeInteger(page.pageNumber) &&
         page.pageNumber > 0 && page.pageKey === makePageKey(page.docUuid, page.pageNumber) &&
         Array.isArray(page.strokes) && page.strokes.every((stroke) =>
           stroke && strings(stroke.id, stroke.color) && Number.isFinite(stroke.size) &&
@@ -474,27 +491,92 @@ export async function prepareOneDriveRestore(blob: Blob): Promise<ParsedSyncBund
   return sanitizeOneDriveBundle(result.bundle);
 }
 
+type InkPage = PdfPageAnnotationRecord | PdfScratchpadRecord;
+
+function elementIds(page: InkPage): string[] {
+  const ids = page.strokes.map((stroke) => stroke.id);
+  if ('tapes' in page) {
+    for (const item of page.tapes) ids.push(item.id);
+    for (const item of page.elements) ids.push(item.id);
+  }
+  return ids;
+}
+
+// V2 identifies a page by position. Deleting a page and adding a blank one
+// can move existing strokes even when the final number of pages is unchanged.
+export async function notebookReplacements(bundle: ParsedSyncBundle, targetDb = db) {
+  const changes = new Map<string, string>();
+  const books = bundle.data.pdfDocuments.filter((doc) => doc.notebookTemplate && !doc.deletedAt);
+  if (!books.length) return changes;
+  const remotePages = new Map<string, InkPage[]>();
+  for (const pages of [bundle.data.pdfPageAnnotations, bundle.data.pdfScratchpads]) {
+    for (const page of pages) {
+      if (page.deletedAt) continue;
+      const group = remotePages.get(page.docUuid) ?? [];
+      group.push(page);
+      remotePages.set(page.docUuid, group);
+    }
+  }
+  for (const book of books) {
+    const local = await targetDb.pdfDocuments.where('uuid').equals(book.uuid).first();
+    if (!local || local.deletedAt) continue;
+    const annotations = await targetDb.pdfPageAnnotations.where('docUuid').equals(book.uuid).toArray();
+    const drafts = await targetDb.pdfScratchpads.where('docUuid').equals(book.uuid).toArray();
+    const locations = new Map<string, number>();
+    for (const page of remotePages.get(book.uuid) ?? []) {
+      for (const id of elementIds(page)) locations.set(id, page.pageNumber);
+    }
+    // A deleted page may have been the only ink-bearing page. In that case
+    // no surviving stroke ID can reveal the change in the underlying notebook.
+    const remoteSize = book.blobPath && bundle.blobs[book.blobPath]?.size;
+    const differentFile = remoteSize && local.pdfBlob?.size
+      ? remoteSize !== local.pdfBlob.size
+      : book.fileSizeKB > 0 && local.fileSizeKB > 0 && book.fileSizeKB !== local.fileSizeKB;
+    let shifted = book.pageCount !== local.pageCount || differentFile;
+    let latest = local.updatedAt;
+    for (const page of [...annotations, ...drafts]) {
+      latest = Math.max(latest, page.updatedAt, page.deletedAt ?? 0);
+      if (!shifted && !page.deletedAt) {
+        shifted = elementIds(page).some((id) => locations.has(id) && locations.get(id) !== page.pageNumber);
+      }
+    }
+    if (!shifted) continue;
+    if (!book.hasBlob || book.updatedAt <= latest) throw new Error('notebookConflict');
+    // A remote edit may be older than the newest local timestamp. Check each
+    // row's version independently instead of binding consent to just a maximum.
+    const version = (page: InkPage) => [page.pageKey, page.updatedAt, page.deletedAt];
+    changes.set(book.uuid, JSON.stringify([
+      local.updatedAt, local.pageCount, local.pdfBlob?.size,
+      annotations.map(version), drafts.map(version),
+    ]));
+  }
+  return changes;
+}
+
 // Call only after confirmation. Resolve conflicts against current local state, not a preview snapshot.
 export async function applyOneDriveRestore(
   bundle: ParsedSyncBundle,
   targetDb: StudyWorkbenchDB = db,
+  confirmed: ReadonlyMap<string, string> = new Map(),
 ): Promise<SyncMergeReport> {
   const tables = [...RESTORE_TABLES.map((key) => targetDb[key]), targetDb.appSettings];
   return targetDb.transaction('rw', tables, async () => {
+    // Only replace a page set explicitly listed in the confirmation. The outer
+    // transaction rolls back the entire operation if either recheck or merge fails.
+    for (const [uuid, version] of await notebookReplacements(bundle, targetDb)) {
+      if (confirmed.get(uuid) !== version) throw new Error('notebookConflict');
+      await targetDb.pdfPageAnnotations.where('docUuid').equals(uuid).delete();
+      await targetDb.pdfScratchpads.where('docUuid').equals(uuid).delete();
+    }
     // The shared merge prefers any packaged blob, even if the newer local metadata wins.
     // Suppress stale originals in this transaction to keep notebook pages and ink aligned.
     const blobs = { ...bundle.blobs };
     for (const doc of bundle.data.pdfDocuments) {
-      if (doc.deletedAt || (!doc.hasBlob && !doc.notebookTemplate)) continue;
+      if (!doc.hasBlob || !doc.blobPath) continue;
       const local = await targetDb.pdfDocuments.where('uuid').equals(doc.uuid).first();
       if (!local || local.deletedAt || local.missingOriginalBlob || !local.pdfBlob?.size) continue;
       const keepLocal = mergeTimestampedRecord<typeof local | typeof doc>(local, doc) === local;
-      if (doc.notebookTemplate && local.pageCount !== doc.pageCount && (keepLocal || !doc.hasBlob)) {
-        // Page numbers are positional. Without the matching pages, merging ink
-        // could attach a stroke to the wrong page or refer to a missing page.
-        throw new Error('notebookConflict');
-      }
-      if (keepLocal && doc.blobPath) delete blobs[doc.blobPath];
+      if (keepLocal) delete blobs[doc.blobPath];
     }
     return applyBundleToDatabase({ ...bundle, blobs }, 'smart_merge', targetDb);
   });

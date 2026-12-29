@@ -11,7 +11,7 @@ import {
   readSession, refreshSession, requestTokens, saveSession, sessionMatches, takeAuthorizationCode,
 } from '../onedriveAuth';
 import {
-  applyOneDriveRestore, buildOneDriveBackup, getBackup, prepareOneDriveRestore, putBackup,
+  applyOneDriveRestore, buildOneDriveBackup, getBackup, notebookReplacements, prepareOneDriveRestore, putBackup,
 } from '../onedriveClient';
 
 describe('OneDrive PKCE and token lifetime', () => {
@@ -462,6 +462,74 @@ describe('OneDrive ZIP and IndexedDB', () => {
     await db.pdfDocuments.update(id, { pageCount: 2, updatedAt: 900 });
     await expect(applyOneDriveRestore(preview)).rejects.toThrow('notebookConflict');
     expect((await db.pdfDocuments.get(id))?.pageCount).toBe(2);
+  });
+
+  it('retains legacy document identifiers without turning them into ZIP paths', async () => {
+    const ids = ['imported-v2.4', 'old id', '../unsafe', '\u5386\u53f2', 'folio-document-1'];
+    for (const uuid of ids) {
+      await db.pdfDocuments.add({ ...document, uuid, pdfBlob: new Blob([uuid]) });
+    }
+    const blob = await buildOneDriveBackup(true);
+    const archive = await JSZip.loadAsync(blob);
+    const paths = Object.keys(archive.files).filter((key) => key.startsWith('blobs/') && key !== 'blobs/');
+    expect(paths).toHaveLength(ids.length);
+    for (const path of paths) expect(path).toMatch(/^blobs\/folio-document-\d+\.bin$/);
+    const preview = await prepareOneDriveRestore(blob);
+    await db.pdfDocuments.clear();
+    await applyOneDriveRestore(preview);
+    for (const uuid of ids) {
+      const doc = await db.pdfDocuments.where('uuid').equals(uuid).first();
+      expect(await doc?.pdfBlob.text()).toBe(uuid);
+    }
+  });
+
+  it.each([2, 3])('detects shifted ink with %i final pages and replaces only confirmed page sets', async (count) => {
+    const page = (number: number, id: string, updatedAt = 1000): PdfPageAnnotationRecord => ({
+      pageKey: makePageKey(document.uuid, number), docUuid: document.uuid, pageNumber: number,
+      updatedAt, syncStatus: 'local', tapes: [], elements: [],
+      strokes: [{
+        id, layerId: 'lecture', brush: 'pencil', lineStyle: 'solid', color: '#112233',
+        size: 2, opacity: 1, smoothing: 0.2, points: [[1, 1, 0.5]], createdAt: 1000,
+      }],
+    });
+    const book = { ...document, notebookTemplate: 'lined' as const };
+    const id = await db.pdfDocuments.add({ ...book, pageCount: count, updatedAt: 3000 });
+    const moved = page(2, 'third', 3000);
+    await db.pdfPageAnnotations.put(moved);
+    await db.pdfScratchpads.put(moved);
+    const preview = await prepareOneDriveRestore(await buildOneDriveBackup(true));
+    await db.pdfDocuments.update(id, { pageCount: 3, updatedAt: 2000 });
+    const before = [page(1, 'first'), page(3, 'third')];
+    await db.pdfPageAnnotations.delete(moved.pageKey);
+    await db.pdfScratchpads.delete(moved.pageKey);
+    await db.pdfPageAnnotations.bulkPut(before);
+    await db.pdfScratchpads.bulkPut(before);
+    const approvals = await notebookReplacements(preview);
+    expect(approvals.has(document.uuid)).toBe(true);
+    await expect(applyOneDriveRestore(preview)).rejects.toThrow('notebookConflict');
+    expect(await db.pdfPageAnnotations.toArray()).toEqual(before);
+    await db.pdfScratchpads.update(before[1].pageKey, { updatedAt: 4000 });
+    await expect(applyOneDriveRestore(preview, db, approvals)).rejects.toThrow('notebookConflict');
+    expect(await db.pdfPageAnnotations.toArray()).toEqual(before);
+    // Even when the highest timestamp on the device remains 2000, the
+    // scratchpad changed since the preview and the previous consent is stale.
+    await db.pdfScratchpads.update(before[1].pageKey, { updatedAt: 1100 });
+    await expect(applyOneDriveRestore(preview, db, approvals)).rejects.toThrow('notebookConflict');
+    const confirmed = await notebookReplacements(preview);
+    await applyOneDriveRestore(preview, db, confirmed);
+    expect(await db.pdfPageAnnotations.toArray()).toEqual([moved]);
+    expect(await db.pdfScratchpads.toArray()).toEqual([moved]);
+    expect((await db.pdfDocuments.get(id))?.pageCount).toBe(count);
+  });
+
+  it('detects replacement of a notebook with no surviving ink and the same page count', async () => {
+    const id = await db.pdfDocuments.add({ ...document, notebookTemplate: 'lined', updatedAt: 3000 });
+    const preview = await prepareOneDriveRestore(await buildOneDriveBackup(true));
+    await db.pdfDocuments.update(id, { updatedAt: 1000, pdfBlob: new Blob(['A previous notebook']) });
+    const changes = await notebookReplacements(preview);
+    expect(changes.has(document.uuid)).toBe(true);
+    await expect(applyOneDriveRestore(preview)).rejects.toThrow('notebookConflict');
+    expect(await (await db.pdfDocuments.get(id))?.pdfBlob.text()).toBe('A previous notebook');
   });
 
   it('rejects invalid insight categories and remotely hosted note images', async () => {
