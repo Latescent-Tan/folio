@@ -1,34 +1,53 @@
-# Folio 桌面端 · macOS Step 1
+# Folio 桌面端开发指南
 
-从仓库根目录执行命令。开发与 CI 使用 Node.js 24 和 pnpm 10.34.10。首次运行需要下载 Electron，构建 DMG 需要 macOS。
+## 本地运行
+
+在仓库根目录执行以下命令。建议与 macOS CI 一致，使用 Node.js 24 和 pnpm 10.34.10。首次运行需要联网下载 Electron。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm desktop:dev
 ```
 
-开发命令编译主进程和预加载脚本，再启动本机 Vite 服务和 Electron。修改 React 页面支持热更新，修改 `electron/*.ts` 后请重启开发命令。在 macOS 上关闭最后一个窗口会保留应用，点击 Dock 图标可重开，按 ⌘Q 完全退出。
+开发命令先把 Electron 主进程和预加载脚本编译到 `electron/app/out/`，再启动本机 Vite 服务和桌面窗口。React 页面支持热更新。修改 `electron/*.ts` 后请重启开发命令。开发时按 F12 可切换开发者工具，打包后禁用此功能。
 
-## 验证与打包
+Folio 只运行一个实例，再次启动会将已有窗口带到前台。macOS 关闭最后一个窗口后仍保留应用，点击 Dock 图标可重开，按 ⌘Q 完全退出。
 
-```sh
-pnpm test
-pnpm build
-pnpm desktop:compile
-CSC_IDENTITY_AUTO_DISCOVERY=false VITE_BASE=./ pnpm desktop:build:mac
-```
+## 构建安装包
 
-最后一条命令会自行编译桌面端并重新构建 Web。打包使用 `electron/app/package.json` 的独立预发布版本，编辑它不会改动 Android 版本。将来发正式版时请先统一桌面版本、Git 标签和发布说明。应用内原有版本页仍显示共享工程信息。
+在对应平台执行打包命令。脚本会重新编译桌面端、构建 Web 资源到 `dist/`，再将安装包写入 `dist-electron/`。`${version}` 取自仓库根目录的 [package.json](../package.json)，开发时无需手动改版本号。
 
-- `dist-electron/Folio-v1.1.0-step.1-mac-arm64.dmg` 适用于 Apple Silicon。
-- `dist-electron/Folio-v1.1.0-step.1-mac-x64.dmg` 适用于 Intel。
+| 构建平台 | 命令 | 目标与文件名 |
+| --- | --- | --- |
+| Windows | `pnpm desktop:build` | x64 NSIS 安装向导，`Folio-v${version}-windows-x64-setup.exe` |
+| macOS | `pnpm desktop:build:mac` | Apple Silicon 与 Intel 各一份，`Folio-v${version}-macos-${arch}.dmg`，对应 `arm64` 和 `x64` |
 
-工作流合入默认分支后可从 Actions → Build macOS DMGs 手动运行，也可通过推送 `v*` 标签触发。工作流会以 ad-hoc 签名打包（适配 Apple Silicon 启动要求，非 Apple Developer ID 公证），核对两份磁盘映像、应用标识符、代码签名完整性与 CPU 架构，再连同[五语首次打开说明](First-launch.md)上传到同次运行的 Artifacts。不会创建 GitHub Release 或自动公证。
+[Build macOS DMGs](../.github/workflows/build-macos.yml) 支持从 GitHub Actions 手动运行。工作流会核对两份 DMG 的完整性、应用标识、版本、架构和临时签名，并将安装包与[首次打开说明](First-launch.md)上传至该次运行的 Artifacts。流程不执行 Apple 公证，也不会创建 GitHub Release。
 
-## 运行边界
+## 本地数据与迁移
 
-- Vite 继续输出相对路径。桌面 JavaScript 编译到 `electron/app/out`，与 Capacitor 使用的 `dist` 分开。生产窗口通过主进程注册的只读特权协议 `folio://app/index.html` 加载包内 `dist/`，确保拥有独立安全源（兼容 PDF.js Worker/CMap、KaTeX 字体与速览图 PNG 导出）并严格限制路径越界。
-- macOS 提供精简原生菜单栏（Folio / Edit / View / Window），支持 `⌘C` / `⌘V` / `⌘Z` / `⌘A` / `⌘W` / `⌘Q`。
-- 预加载只向主框架提供 `window.folio.netRequest({ url })`。返回 `{ status, text }` 或 `{ error }`。只读 GET，不跟随重定向，不传 Cookie，超时 15 秒，响应上限 1 MiB。
-- 支持 HTTPS。明文 HTTP 只接受 RFC 1918 IPv4 或 IPv6 ULA 字面地址。域名、回环地址和链路本地地址不能使用明文 HTTP。
-- 本步仅预留通道，保持现有云同步、AI 请求及 Android 网络实现不变。外部 HTTP 和 HTTPS 链接交给系统浏览器。
+安装版通过只读协议 `folio://app/index.html` 加载包内资源。笔记、文档和批注保存在当前用户的 IndexedDB（`StudyWorkbenchDB`）中。浏览器、开发窗口和安装版各自保存数据。开发服务器地址为 `http://127.0.0.1:<端口>`，端口变化后将使用独立的数据库。
+
+换设备或切换版本前，可在「笔记与错题库 → 完整离线备份与恢复」导出 ZIP。需要保留 PDF、笔记本等原件时，勾选「同时打包原文档文件」。在目标设备导入后检查文档和批注。备份不包含 API Key 或网盘密码。
+
+## 桌面接口
+
+渲染进程通过 `window.folioDesktop?.isElectron` 判断是否在桌面端。预加载脚本只向主框架提供 [FolioDesktopAPI](../src/types/folioDesktop.d.ts)。主进程核对 IPC 来源，窗口启用沙箱与上下文隔离，不向页面暴露 Node.js、文件系统或通用 IPC。
+
+- `isElectron` 固定为 `true`。`platform` 在 Windows 上为 `win32`，在 macOS 上为 `darwin`。
+- `openExternal(url)` 用系统浏览器打开不含用户名和密码的 HTTP(S) 绝对地址，返回 `Promise<void>`。
+- `netRequest({ url, method, headers, body, timeoutMs })` 由主进程发起请求。只有 `url` 必填。默认使用 GET，另支持 HEAD、PUT、POST。仅 PUT 和 POST 可发送字符串、`ArrayBuffer` 或 `Uint8Array`。
+- 优先使用 HTTPS。明文 HTTP 仅允许显式指定的 RFC 1918 私有 IPv4 或 IPv6 ULA 地址。请求不携带浏览器 Cookie，不跟随重定向。
+- 自定义请求头合计最多 32 KiB，不接受 `Cookie`、`Host` 等受限请求头或仅大小写不同的重复名称。可显式传递 `Authorization`，请勿通过明文 HTTP 传输凭据。
+- 请求体和响应体各限 64 MiB。超时默认 15 秒，`timeoutMs` 接受 1 至 180,000 的整数，单位为毫秒。
+- 响应包含 `ok`、`status`、`statusText`、`headers` 和 `body`（`ArrayBuffer`）。HTTP 4xx 和 5xx 也会返回响应，请检查 `ok`。对非法参数、超时、超限或网络失败，还需用 `try/catch` 处理异常。
+
+只有显式调用 `netRequest` 的请求才会通过桌面主进程发出。现有 AI 和云同步流程不会自动改用这个接口。
+
+## 验收步骤
+
+1. 运行 `pnpm test`、`pnpm desktop:compile` 和 `pnpm build`。另开终端验证 GitHub Pages 路径。macOS 执行 `VITE_BASE=/folio/ pnpm build`，PowerShell 先执行 `$env:VITE_BASE='/folio/'` 再运行 `pnpm build`。桌面端使用相对资源路径 `./`。
+2. 运行 `pnpm desktop:dev`，新建学习笔记，导入一份多页 PDF。在「文档批注中心」检查文字、缩放和翻页，书写几笔后擦除部分笔迹。用触控笔测试时，可开启 Beta 诊断查看压感变化。
+3. 重新加载页面，在开发者工具的 IndexedDB 中核对 `notes`、`pdfDocuments` 和 `pdfPageAnnotations`，确认笔记、文档与剩余笔迹都能读回。
+4. 在目标平台安装对应架构的包。Windows 检查安装目录选择和桌面快捷方式。最小化窗口后再次启动，确认原窗口回到前台。打开外链，确认系统浏览器接管、Folio 页面仍在原处。
+5. 在安装版重复笔记和 PDF 批注操作。完全退出程序后断网重开，检查原文与笔迹能否离线恢复。

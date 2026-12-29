@@ -18,7 +18,8 @@
     "test": "vitest run",
     "desktop:compile": "tsc -p electron/tsconfig.json",
     "desktop:dev": "pnpm desktop:compile && node electron/dev.mjs",
-    "desktop:build:mac": "pnpm desktop:compile && pnpm build && electron-builder --mac dmg --arm64 --x64 --publish never"
+    "desktop:build": "node electron/build.mjs win",
+    "desktop:build:mac": "node electron/build.mjs mac"
   },
   "build": {
     "appId": "com.latescent.folio",
@@ -33,14 +34,24 @@
       { "from": "../../dist", "to": "dist", "filter": ["**/*"] }
     ],
     "npmRebuild": false,
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "Folio-v${version}-windows-x64-setup.exe"
+    },
     "mac": {
       "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "artifactName": "Folio-v${version}-mac-${arch}.dmg",
+      "artifactName": "Folio-v${version}-macos-${arch}.dmg",
       "category": "public.app-category.productivity",
-      "icon": "public/icons/icon-512.png"
+      "icon": "build/icon.icns"
     }
   },
   "dependencies": {
