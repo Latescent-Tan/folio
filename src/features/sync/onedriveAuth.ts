@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import Dexie from 'dexie';
 import { openExternalUrl } from '../../config/appMeta';
 
 function pkceBase64Url(bytes: Uint8Array): string {
@@ -46,10 +47,18 @@ export function parseOneDriveCallback(
   if (!isToken(value) || value.includes('\\') || !pending?.state || !pending.redirectUri) {
     throw invalid;
   }
-  if (allowBareCode === true && /^[A-Za-z0-9._~+-]+$/.test(value)) return value;
-
   // Compare the exact redirect before parsing. URL normalization can hide extra path segments.
   const separator = value.search(/[?#]/);
+  if (separator < 0 && allowBareCode === true) {
+    // An opaque code can contain +, / and =. Decode once, preserving literal plus
+    // signs. Never reinterpret a pasted URL or parameter list as a bare code.
+    let code: string;
+    try { code = decodeURIComponent(value); } catch { throw invalid; }
+    if (!isToken(code) || /[?#\\&]/.test(code) || /^(?:[a-z][\w+.-]*:|\/\/|(?:code|state|error)=)/i.test(code)) {
+      throw invalid;
+    }
+    return code;
+  }
   const target = value.slice(0, separator);
   const response = value.slice(separator + 1);
   if (separator < 0 || target !== pending.redirectUri || /[?#]|%(?![a-f\d]{2})/i.test(response)) {
@@ -62,8 +71,12 @@ export function parseOneDriveCallback(
   if (states.length !== 1 || states[0] !== pending.state || codes.length + errors.length !== 1) {
     throw invalid;
   }
-  if (errors.length) throw errors[0] ? new Error('denied') : invalid;
-  if (!/^[\x21-\x7e]+$/.test(codes[0])) throw invalid;
+  if (errors.length) {
+    if (errors[0] === 'access_denied') throw new Error('denied');
+    if (errors[0] === 'temporarily_unavailable' || errors[0] === 'server_error') throw new Error('retry');
+    throw invalid;
+  }
+  if (!isToken(codes[0])) throw invalid;
   return codes[0];
 }
 
@@ -81,10 +94,12 @@ export function needsRefresh(expiresAt: number, now = Date.now()): boolean {
 }
 
 function tokenError(status: number, error: unknown): string {
-  if (status === 429 || status >= 500 || error === 'temporarily_unavailable' || error === 'server_error') return 'retry';
+  if (status === 408 || status === 429 || status >= 500) return 'retry';
+  if ((status === 400 || status === 401) && error === 'invalid_grant') return 'expired';
   if (status === 403 || error === 'access_denied' || error === 'invalid_scope') return 'denied';
-  if (error === 'invalid_client' || error === 'unauthorized_client' || error === 'invalid_request') return 'invalidClient';
-  return 'expired';
+  if (error === 'invalid_client' || error === 'unauthorized_client') return 'invalidClient';
+  // A malformed gateway response cannot tell us that a refresh token is invalid.
+  return 'retry';
 }
 
 // Treat Microsoft tokens as opaque. Reject blank values and control characters before storage.
@@ -152,14 +167,13 @@ export async function requestTokens(
     throw new Error('retry');
   }
   const expiresAt = startedAt + data.expires_in * 1000;
-  if (!Number.isFinite(new Date(expiresAt).getTime()) || expiresAt <= Date.now()) throw new Error('retry');
-  // A short initial grant may be refreshed once. A replacement already inside
-  // the renewal window must not schedule another immediate request.
-  if ('refreshToken' in grant && expiresAt - Date.now() <= 60_000) throw new Error('retry');
+  if (!Number.isFinite(new Date(expiresAt).getTime()) || ('code' in grant && expiresAt <= Date.now())) {
+    throw new Error('retry');
+  }
   const refreshToken = data.refresh_token === undefined && 'refreshToken' in grant
     ? grant.refreshToken
     : data.refresh_token;
-  if (!isToken(refreshToken)) throw new Error('expired');
+  if (!isToken(refreshToken)) throw new Error('code' in grant ? 'offlineAccess' : 'retry');
   return { accessToken: data.access_token, refreshToken, expiresAt };
 }
 
@@ -168,11 +182,19 @@ export const ONEDRIVE_SESSION_KEY = 'folio.onedrive.session.v1';
 
 export interface OneDriveSession {
   clientId: string;
+  connectionId?: string;
   tokens?: OneDriveTokens;
+  refreshAfter?: number;
   expired?: boolean;
   uploadedAt?: number;
   restoredAt?: number;
   size?: number;
+}
+
+// Two accounts can sign in with the same application ID. A fresh sign-in
+// replaces consent and transfer history, while token rotation preserves them.
+export function createConnectedSession(clientId: string, tokens: OneDriveTokens): OneDriveSession {
+  return { clientId, connectionId: randomPkceValue(), tokens };
 }
 
 function validSessionTime(value: unknown): value is number {
@@ -197,6 +219,10 @@ function cleanSession(value: OneDriveSession): OneDriveSession {
       validSessionTime(expiresAt)
     ) {
       session.tokens = { accessToken, refreshToken, expiresAt };
+      if (isToken(value.connectionId)) session.connectionId = value.connectionId;
+      if (validSessionTime(value.refreshAfter) && value.refreshAfter <= Date.now() + 60_000) {
+        session.refreshAfter = value.refreshAfter;
+      }
     } else {
       session.expired = true;
     }
@@ -207,7 +233,20 @@ function cleanSession(value: OneDriveSession): OneDriveSession {
 export function readSession(): OneDriveSession {
   try {
     const stored = localStorage.getItem(ONEDRIVE_SESSION_KEY);
-    if (stored) return cleanSession(JSON.parse(stored));
+    if (stored) {
+      const session = cleanSession(JSON.parse(stored));
+      if (session.tokens && !session.connectionId) {
+        // Upgrade pre-ID sessions before the first rotation. Recheck storage
+        // for a concurrent disconnect or new sign-in.
+        try {
+          const upgraded = { ...session, connectionId: 'legacy:' + randomPkceValue() };
+          if (localStorage.getItem(ONEDRIVE_SESSION_KEY) === stored) saveSession(upgraded);
+        } catch { /* Read-only storage keeps the original credentials usable. */ }
+        const latest = localStorage.getItem(ONEDRIVE_SESSION_KEY);
+        if (latest !== stored) return cleanSession(JSON.parse(latest ?? 'null'));
+      }
+      return session;
+    }
   } catch {
     // Disabled storage or corrupt data must not block local notes.
   }
@@ -236,7 +275,7 @@ const ONEDRIVE_AUTHORIZE_ENDPOINT = 'https://login.microsoftonline.com/common/oa
 const ONE_DRIVE_STATE = /^od-[A-Za-z0-9_-]{43}$/;
 let desktopRedirect: string | undefined;
 
-function externalSignIn(): boolean {
+export function externalSignIn(): boolean {
   return Boolean(window.folioDesktop?.isElectron || window.location.protocol === 'folio:' ||
     /Electron\//i.test(window.navigator.userAgent) || Capacitor.isNativePlatform());
 }
@@ -298,22 +337,34 @@ function relayOneDriveFragment() {
   const href = window.location.href;
   const channel = callbackChannel(state);
   function clearFragment() {
+    window.clearTimeout(timer);
+    window.removeEventListener('pagehide', clearFragment);
     channel?.close();
     if (window.location.href === href) {
       try { window.history.replaceState(null, '', href.split('#')[0]); } catch { /* Restricted history. */ }
     }
   }
-  const timer = window.setTimeout(clearFragment, 90_000);
+  const timer = window.setTimeout(clearFragment, 30_000);
+  window.addEventListener('pagehide', clearFragment);
   if (!channel) return;
   channel.onmessage = ({ data }) => {
     if (data !== 'received' || window.location.href !== href) return;
-    window.clearTimeout(timer);
     clearFragment();
     closePopup(window);
   };
   try { channel.postMessage(href); } catch { channel.close(); }
 }
 relayOneDriveFragment();
+
+function matchesAuthorization(raw: string, state: string, redirectUri: string): boolean {
+  try {
+    parseOneDriveCallback(raw, { state, redirectUri }, false);
+    return true;
+  } catch (error) {
+    // Relay provider errors only after the callback's state and URI have been verified.
+    return error instanceof Error && (error.message === 'denied' || error.message === 'retry');
+  }
+}
 
 // A host with a loopback receiver can return the OAuth fragment to the same
 // app page without a reload or a new preload API. Otherwise manual paste remains available.
@@ -333,9 +384,7 @@ function listenForDesktopReturn(state: string, redirectUri: string, receive: (ur
     const fragment = window.location.hash;
     if (new URLSearchParams(fragment.slice(1)).get('state') !== state) return;
     const raw = redirectUri + fragment;
-    try { parseOneDriveCallback(raw, { state, redirectUri }, false); } catch (error) {
-      if (!(error instanceof Error) || error.message !== 'denied') return;
-    }
+    if (!matchesAuthorization(raw, state, redirectUri)) return;
     stop();
     try { window.history.replaceState(null, '', base); } catch { /* Restricted history. */ }
     receive(raw);
@@ -348,6 +397,7 @@ export async function launchOneDrive(
   url: string,
   popup: Window | null,
   onCallback: (url: string) => void,
+  onClosed?: () => void,
 ): Promise<() => void> {
   const params = new URLSearchParams(url.slice(ONEDRIVE_AUTHORIZE_ENDPOINT.length + 1));
   const state = params.get('state');
@@ -389,9 +439,7 @@ export async function launchOneDrive(
   };
   const receive = (raw: unknown) => {
     if (stopped || typeof raw !== 'string' || !raw.startsWith(redirectUri + '#')) return;
-    try { parseOneDriveCallback(raw, { state, redirectUri }, false); } catch (error) {
-      if (!(error instanceof Error) || error.message !== 'denied') return;
-    }
+    if (!matchesAuthorization(raw, state, redirectUri)) return;
     try { channel?.postMessage('received'); } catch { /* Polling still works. */ }
     try {
       if (popup.location.href === raw) popup.history.replaceState(null, '', redirectUri);
@@ -401,7 +449,15 @@ export async function launchOneDrive(
   };
   if (channel) channel.onmessage = ({ data }) => receive(data);
   const poll = window.setInterval(() => {
-    if (popup.closed) return window.clearInterval(poll);
+    if (stopped) return;
+    if (popup.closed) {
+      // COOP isolation also reports closed. Stop polling the lost handle but
+      // leave the state-bound channel available for a real return.
+      window.clearInterval(poll);
+      if (!channel) stop();
+      onClosed?.();
+      return;
+    }
     let raw: string;
     try { raw = popup.location.href; } catch { return; } // Still on Microsoft's origin.
     receive(raw);
@@ -454,18 +510,138 @@ export function takeAuthorizationCode(
 }
 
 export function sessionMatches(expected: OneDriveSession, actual = readSession()): boolean {
-  return actual.clientId === expected.clientId && actual.expired === expected.expired &&
+  return actual.clientId === expected.clientId && actual.connectionId === expected.connectionId &&
+    actual.expired === expected.expired &&
     actual.tokens?.accessToken === expected.tokens?.accessToken &&
     actual.tokens?.expiresAt === expected.tokens?.expiresAt &&
     actual.tokens?.refreshToken === expected.tokens?.refreshToken;
 }
 
-export async function refreshSession(session: OneDriveSession, signal: AbortSignal): Promise<OneDriveSession> {
-  if (!session.tokens) throw new Error('expired');
-  if (!needsRefresh(session.tokens.expiresAt)) return session;
-  const tokens = await requestTokens(session.clientId, { refreshToken: session.tokens.refreshToken }, signal);
-  if (signal.aborted || !sessionMatches(session)) throw new Error('expired');
-  const updated = { ...session, tokens };
-  saveSession(updated);
-  return updated;
+/** A transfer or preview belongs to a connection, not to a specific access token. */
+export function sameConnection(expected: OneDriveSession, actual = readSession()): boolean {
+  if (!expected.connectionId || !actual.connectionId || !expected.tokens || !actual.tokens ||
+      expected.expired || actual.expired) {
+    return sessionMatches(expected, actual);
+  }
+  return expected.clientId === actual.clientId && expected.connectionId === actual.connectionId;
+}
+
+const REFRESH_LOCK = 'folio:onedrive:refresh';
+const LEASE_MS = 45_000; // Longer than the token request's 30-second timeout.
+type RefreshLease = { name: string; owner: string; until: number };
+
+async function withRefreshLock(
+  signal: AbortSignal,
+  run: (stillOwnsLease?: () => Promise<boolean>) => Promise<OneDriveSession>,
+): Promise<OneDriveSession> {
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    const waiting = new AbortController();
+    const cancel = () => waiting.abort();
+    const timer = setTimeout(cancel, LEASE_MS);
+    signal.addEventListener('abort', cancel);
+    try {
+      return await navigator.locks.request(REFRESH_LOCK, { signal: waiting.signal }, () => {
+        clearTimeout(timer);
+        return run();
+      });
+    } catch (error) {
+      if (waiting.signal.aborted) throw new Error(signal.aborted ? 'network' : 'retry');
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+
+  // Older WebViews: acquire atomically, then release the IDB transaction before
+  // going online. This database contains no credentials and never locks notes.
+  const owner = randomPkceValue();
+  const db = new Dexie('folio.onedrive.locks');
+  db.version(1).stores({ leases: 'name' });
+  const leases = db.table<RefreshLease, string>('leases');
+  const deadline = Date.now() + LEASE_MS;
+  let acquired = false;
+  try {
+    while (!acquired) {
+      if (signal.aborted) throw new Error('network');
+      if (Date.now() >= deadline) throw new Error('retry');
+      acquired = await db.transaction('rw', leases, async () => {
+        const current = await leases.get(REFRESH_LOCK);
+        const now = Date.now();
+        if (current && current.until > now && current.until <= now + LEASE_MS) return false;
+        await leases.put({ name: REFRESH_LOCK, owner, until: now + LEASE_MS });
+        return true;
+      }).catch(() => { throw new Error('storage'); });
+      if (!acquired) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return await run(async () => {
+      const lease = await leases.get(REFRESH_LOCK);
+      return lease?.owner === owner && lease.until > Date.now();
+    });
+  } finally {
+    if (acquired) {
+      await db.transaction('rw', leases, async () => {
+        if ((await leases.get(REFRESH_LOCK))?.owner === owner) await leases.delete(REFRESH_LOCK);
+      }).catch(() => { /* A failed release expires without touching a successor. */ });
+    }
+    db.close();
+  }
+}
+
+export async function refreshSession(
+  session: OneDriveSession, signal: AbortSignal, force = false,
+): Promise<OneDriveSession> {
+  // A pre-upgrade caller may still hold the exact legacy record that readSession
+  // just migrated. Adopt its ID only when every original credential matches.
+  if (!session.connectionId && session.tokens) {
+    const migrated = readSession();
+    if (migrated.connectionId?.startsWith('legacy:') &&
+        sessionMatches({ ...session, connectionId: migrated.connectionId }, migrated)) {
+      session = migrated;
+    }
+  }
+
+  function currentSession() {
+    if (signal.aborted) throw new Error('network');
+    const latest = readSession();
+    if (!latest.tokens || !sameConnection(session, latest)) throw new Error('expired');
+    if (latest.refreshAfter && latest.refreshAfter > Date.now()) throw new Error('retry');
+    return { ...latest, tokens: latest.tokens };
+  }
+
+  const initial = currentSession();
+  if (!force && !needsRefresh(initial.tokens.expiresAt)) return initial;
+  return withRefreshLock(signal, async (stillOwnsLease) => {
+    // A previous waiter may already have rotated the credentials, including
+    // when Graph rejected the old access token before its nominal expiry.
+    const active = currentSession();
+    if (!needsRefresh(active.tokens.expiresAt) && (!force || !sessionMatches(session, active))) return active;
+    let result: OneDriveTokens | Error;
+    try {
+      result = await requestTokens(active.clientId, { refreshToken: active.tokens.refreshToken }, signal);
+    } catch (error) {
+      result = error instanceof Error ? error : new Error('network');
+    }
+
+    const ownsLease = !stillOwnsLease || await stillOwnsLease();
+    const latest = currentSession();
+    if (!sessionMatches(active, latest)) {
+      if (needsRefresh(latest.tokens.expiresAt)) throw new Error('retry');
+      return latest;
+    }
+    if (!ownsLease) throw new Error('retry');
+    if (result instanceof Error) {
+      if (result.message === 'expired') saveSession({ ...latest, tokens: undefined, expired: true });
+      throw result;
+    }
+
+    // Persist an already-rotated refresh token even when its access token is
+    // too short for a transfer. Share the cooldown across tabs and reloads.
+    const now = Date.now();
+    const refreshAfter = result.expiresAt - now <= 60_000 ? now + 60_000 : undefined;
+    const updated = { ...latest, tokens: result, refreshAfter };
+    saveSession(updated);
+    if (refreshAfter) throw new Error('retry');
+    return updated;
+  });
 }

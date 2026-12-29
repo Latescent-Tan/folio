@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Cloud, CloudDownload, CloudUpload, ExternalLink, Link2, Loader2, Unlink } from 'lucide-react';
 import { formatLocaleDate, LOCALE_DICTIONARIES, useI18n, type TranslationKey } from '../../i18n';
 import { registerBackHandler } from '../../platform/backHandler';
@@ -6,7 +6,8 @@ import { formatSizeLabel } from '../../services/backup/zipBackupService';
 import type { ParsedSyncBundle } from '../../services/sync/types';
 import type { NotebookReplacement } from './onedriveClient';
 import {
-  ONEDRIVE_SESSION_KEY, clearSession, closePopup, createAuthorization, launchOneDrive,
+  ONEDRIVE_SESSION_KEY, clearSession, closePopup, createAuthorization, createConnectedSession,
+  externalSignIn, launchOneDrive, sameConnection,
   needsRefresh, oneDriveRedirectUri, readSession, refreshSession, requestTokens,
   reserveAuthWindow, saveSession, sessionMatches, takeAuthorizationCode, validateClientId,
   type OneDriveSession, type PendingAuthorization,
@@ -25,17 +26,112 @@ function requireNetwork() {
 }
 
 // Local notes and the sign-in callback do not need the Graph and ZIP implementation.
-function loadTransfers() {
+function loadTransfers(signal: AbortSignal): Promise<typeof import('./onedriveClient')> {
   requireNetwork();
-  return import('./onedriveClient').catch(() => { throw new Error('network'); });
+  if (signal.aborted) return Promise.reject(new Error('cancelled'));
+  // An import itself cannot be cancelled. Release the UI lock immediately if
+  // the user stops waiting, and never resume a transfer from a late chunk.
+  return new Promise((resolve, reject) => {
+    const stop = () => { clearTimeout(timer); signal.removeEventListener('abort', cancel); };
+    const cancel = () => { stop(); reject(new Error('cancelled')); };
+    const failed = () => { stop(); reject(new Error('chunk')); };
+    const timer = window.setTimeout(failed, 30_000);
+    signal.addEventListener('abort', cancel);
+    void import('./onedriveClient').then((module) => { stop(); resolve(module); }, failed);
+  });
 }
 
-// Document Studio is kept alive behind More. Its current page and scratchpad
-// remain in memory until the reader returns to the shelf.
-function requireClosedReader(bundle: ParsedSyncBundle) {
-  if (bundle.data.pdfDocuments.length && document.querySelector('[data-tab-panel="pdf"] .folio-editor')) {
-    throw new Error('closeReader');
+const READER_LOCK = 'folio:onedrive:reader';
+const hasReader = () => Boolean(document.querySelector('[data-tab-panel="pdf"] .folio-editor'));
+
+function readerLocks() {
+  try { return navigator.locks; } catch { return undefined; }
+}
+
+// Older WebViews without Web Locks can still ask responsive, same-origin windows.
+// Do not persist a lease (a crashed tab could otherwise block restores indefinitely).
+function readerPulse(value: 'check' | 'busy') {
+  try {
+    localStorage.setItem(READER_LOCK, value);
+    localStorage.removeItem(READER_LOCK);
+    return true;
+  } catch { return false; }
+}
+
+function checkLegacyReaders(signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (clear: boolean) => {
+      window.clearTimeout(timer);
+      window.removeEventListener('storage', receive);
+      signal.removeEventListener('abort', cancel);
+      resolve(clear);
+    };
+    const cancel = () => finish(false);
+    const receive = (event: StorageEvent) => {
+      if (event.key === READER_LOCK && event.newValue === 'busy') cancel();
+    };
+    const timer = window.setTimeout(() => finish(true), 400);
+    window.addEventListener('storage', receive);
+    signal.addEventListener('abort', cancel);
+    if (signal.aborted || !readerPulse('check')) cancel();
+  });
+}
+
+// The sync route may never mount in the window that is reading. Start once at
+// module load. Once App mounts, observe only tab/shelf transitions, never ink.
+function watchReaders() {
+  window.addEventListener('storage', (event) => {
+    if (event.key === READER_LOCK && event.newValue === 'check' && hasReader()) readerPulse('busy');
+  });
+  const root = document.getElementById('root');
+  const locks = readerLocks();
+  if (!locks || !root) return;
+  let release: (() => void) | undefined;
+  const update = () => {
+    const main = root.querySelector('main');
+    const panel = main?.querySelector('[data-tab-panel="pdf"]');
+    observer.disconnect();
+    observer.observe(root, { childList: true, subtree: !main });
+    if (main) observer.observe(main, { childList: true });
+    if (panel) observer.observe(panel, { childList: true });
+    if (panel?.firstElementChild) observer.observe(panel.firstElementChild, { childList: true });
+    if (!hasReader()) {
+      release?.();
+      release = undefined;
+    } else if (!release) {
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      void locks.request(READER_LOCK, { mode: 'shared' }, () => held).catch(() => {
+        // Storage-restricted contexts can refuse a lock. Never interrupt the reader.
+      });
+    }
+  };
+  const observer = new MutationObserver(update);
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) {
+      observer.disconnect();
+      release?.();
+    }
+  });
+  update();
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') watchReaders();
+
+async function ensureReadersClosed(signal: AbortSignal): Promise<void> {
+  if (signal.aborted || hasReader()) throw new Error('closeReader');
+  const locks = readerLocks();
+  const probe = () => locks
+    ? locks.request(READER_LOCK, { ifAvailable: true }, Boolean)
+      .catch(() => checkLegacyReaders(signal))
+    : checkLegacyReaders(signal);
+  let clear = await probe();
+  if (locks && !clear && !signal.aborted) {
+    // A closed tab can retain its lock for one more browser task. Retry only
+    // once and still require an actual grant, never a timeout, to proceed.
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    clear = await probe();
   }
+  if (!clear || signal.aborted || hasReader()) throw new Error('closeReader');
 }
 
 export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
@@ -52,6 +148,11 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<OneDriveNotice | null>(null);
   const [missingDocs, setMissingDocs] = useState(0);
+  const [skippedDocs, setSkippedDocs] = useState(0);
+  const [popupClosed, setPopupClosed] = useState(false);
+  const [retryAfter, setRetryAfter] = useState<number>();
+  const [reauthorize, setReauthorize] = useState(false);
+  const restoreButton = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(Date.now);
   const operation = useRef<{ kind: Operation; controller: AbortController } | null>(null);
   const nextRefresh = useRef(0);
@@ -69,6 +170,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     stopListening.current = null;
     activeAuth.current = null;
     setPending(null);
+    setPopupClosed(false);
     setError(null);
   }, []);
 
@@ -84,6 +186,8 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     setPreview(null);
     setNotice(null);
     setIncludeOriginals(false);
+    setReauthorize(false);
+    setSkippedDocs(0);
     nextRefresh.current = 0;
     accept(other);
   }, [accept, cancelAuth]);
@@ -92,9 +196,13 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     function changed(event: StorageEvent) {
       if (event.key !== null && event.key !== ONEDRIVE_SESSION_KEY) return;
       const other = readSession();
-      if (sessionMatches(current.current, other)) {
-        // A summary update in another tab need not interrupt a transfer.
-        if (other.clientId) accept({ ...other, tokens: current.current.tokens });
+      if (sameConnection(current.current, other)) {
+        const rotated = !sessionMatches(current.current, other);
+        if (other.clientId) accept(rotated ? other : { ...other, tokens: current.current.tokens });
+        if (rotated) {
+          nextRefresh.current = other.refreshAfter ?? 0;
+          setReauthorize(false);
+        }
         return;
       }
       switchSession(other);
@@ -118,13 +226,15 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     return () => window.clearTimeout(timer);
   }, [cancelAuth, pending]);
 
-  // Use a synchronous lock as two clicks or a callback can arrive before React commits.
+  // An explicit sign-in owns a session. A token rotation inside it must not
+  // discard a pending preview, a transfer or the user's attachment preference.
   const perform = useCallback(async (kind: Operation, task: (signal: AbortSignal) => Promise<void>) => {
     if (operation.current) return;
     const controller = new AbortController();
     operation.current = { kind, controller };
     setBusy(kind);
     setError(null);
+    setRetryAfter(undefined);
     if (kind !== 'refresh') setNotice(null);
     try {
       await task(controller.signal);
@@ -134,18 +244,20 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
       if (reason instanceof Error) {
         if (['NotFoundError', 'NotReadableError'].includes(reason.name)) code = 'unreadableFile';
         if (['QuotaExceededError', 'DatabaseClosedError'].includes(reason.name)) code = 'storage';
+        if ('retryAfterSeconds' in reason && typeof reason.retryAfterSeconds === 'number') {
+          setRetryAfter(reason.retryAfterSeconds);
+        }
       }
       const latest = readSession();
-      if (code !== 'storage' && !sessionMatches(current.current, latest)) {
+      if (!sameConnection(current.current, latest)) {
         switchSession(latest);
+        if (code === 'storage' || latest.expired) setError(code === 'storage' ? code : 'expired');
         return;
       }
-      if (current.current.tokens && ['expired', 'denied', 'invalidClient'].includes(code)) {
-        const expired = { ...latest, tokens: undefined, expired: true };
-        try { saveSession(expired); } catch { code = 'storage'; }
-        accept(expired);
-        setIncludeOriginals(false);
-      }
+      // Only the refresh owner can invalidate a grant. A cancelled sign-in,
+      // gateway error or refusal of a Graph request must not erase a valid RT.
+      if (latest.tokens && !sessionMatches(current.current, latest)) accept(latest);
+      if (code === 'expired' && (kind === 'download' || kind === 'upload')) setReauthorize(true);
       setError(code || 'failed');
     } finally {
       if (operation.current?.controller === controller) {
@@ -155,22 +267,33 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     }
   }, [accept, switchSession]);
 
-  const authorized = useCallback(async (signal: AbortSignal) => {
+  const authorized = useCallback(async (signal: AbortSignal, rejected?: OneDriveSession) => {
     requireNetwork();
-    if (signal.aborted || !sessionMatches(current.current)) throw new Error('expired');
-    if (current.current.tokens && needsRefresh(current.current.tokens.expiresAt)) {
-      nextRefresh.current = Date.now() + 60_000;
-    }
-    const next = await refreshSession(current.current, signal);
-    if (signal.aborted || !next.tokens) throw new Error('expired');
-    if (next !== current.current) accept(next);
-    return next.tokens.accessToken;
+    const owner = rejected ?? current.current;
+    if (signal.aborted || !owner.tokens || !sameConnection(owner)) throw new Error('expired');
+    if (needsRefresh(owner.tokens.expiresAt)) nextRefresh.current = Date.now() + 60_000;
+    const next = await refreshSession(owner, signal, Boolean(rejected));
+    if (signal.aborted || !next.tokens || !sameConnection(next)) throw new Error('expired');
+    if (!sessionMatches(current.current, next)) accept(next);
+    return { ...next, tokens: next.tokens };
   }, [accept]);
+
+  // Only a definitive Graph 401 can trigger a single replay. Never retry a PUT
+  // after a network failure, as the server may already have committed it.
+  async function withGraph<T>(signal: AbortSignal, send: (token: string) => Promise<T>) {
+    const first = await authorized(signal);
+    try {
+      return await send(first.tokens.accessToken);
+    } catch (reason) {
+      if (signal.aborted || !(reason instanceof Error) || reason.message !== 'expired') throw reason;
+      const fresh = await authorized(signal, first);
+      return send(fresh.tokens.accessToken);
+    }
+  }
 
   useEffect(() => {
     const expires = session.tokens?.expiresAt;
     if (!expires) return;
-    // Offline sessions retain the refresh token, but must not appear connected indefinitely.
     const tick = () => setNow(Date.now());
     const timer = window.setTimeout(tick, Math.min(Math.max(0, expires - Date.now()), 2_147_483_647));
     document.addEventListener('visibilitychange', tick);
@@ -192,38 +315,48 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     function check() {
       if (!tokens || stopped || navigator.onLine === false) return;
       if (!needsRefresh(tokens.expiresAt)) return schedule(tokens.expiresAt - Date.now() - 59_999);
-      if (nextRefresh.current > Date.now()) return schedule(nextRefresh.current - Date.now());
+      const ready = Math.max(nextRefresh.current, session.refreshAfter ?? 0);
+      if (ready > Date.now()) return schedule(ready - Date.now());
       if (operation.current) return schedule(5_000);
-      // Retry transient failures at most once a minute. Local views never await this request.
       void perform('refresh', async (signal) => { await authorized(signal); })
         .then(() => schedule(60_000));
     }
+    function wake() {
+      if (document.visibilityState === 'visible') schedule(1_000);
+    }
     schedule(Math.max(0, tokens.expiresAt - Date.now() - 59_999));
+    document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', check);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', check);
     };
-  }, [authorized, pending, perform, preview, session.tokens]);
+  }, [authorized, pending, perform, preview, session.tokens, session.refreshAfter]);
 
   function finish(auth: PendingAuthorization, input: string, manual: boolean) {
     if (activeAuth.current !== auth) return;
     void perform('connect', async (signal) => {
       requireNetwork();
+      const owner = current.current;
       try {
         const grant = takeAuthorizationCode(auth, input, manual);
         cancelAuth();
         const tokens = await requestTokens(auth.clientId, grant, signal);
-        if (signal.aborted || !sessionMatches(current.current)) throw new Error('expired');
-        const next = { clientId: auth.clientId, tokens };
+        if (signal.aborted || !sameConnection(owner)) throw new Error('expired');
+        const next = createConnectedSession(auth.clientId, tokens);
         saveSession(next);
         nextRefresh.current = 0;
-        if (current.current.clientId) setIncludeOriginals(false);
+        if (owner.clientId) setIncludeOriginals(false);
+        setReauthorize(false);
         accept(next);
         setNotice('connected');
       } catch (reason) {
-        if (!signal.aborted && reason instanceof Error && ['denied', 'expired'].includes(reason.message)) cancelAuth();
+        if (!signal.aborted && reason instanceof Error) {
+          if (['denied', 'expired'].includes(reason.message)) cancelAuth();
+          if (!auth.verifier && ['network', 'retry'].includes(reason.message)) throw new Error('restartAuth');
+        }
         throw reason;
       }
     });
@@ -240,11 +373,15 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
         stopListening.current?.();
         activeAuth.current = auth;
         setPending(auth);
-        const stop = await launchOneDrive(auth.url, popup, (url) => finish(auth, url, false));
+        setPopupClosed(false);
+        const stop = await launchOneDrive(auth.url, popup, (url) => finish(auth, url, false), () => {
+          if (activeAuth.current === auth) setPopupClosed(true);
+        });
         if (signal.aborted || activeAuth.current !== auth) stop();
         else stopListening.current = stop;
       } catch (reason) {
         closePopup(popup);
+        if (externalSignIn() && reason instanceof Error && reason.message === 'popup') throw new Error('external');
         throw reason;
       }
     });
@@ -252,11 +389,13 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
 
   function disconnect() {
     try {
+      const latest = readSession();
+      if (!sameConnection(current.current, latest)) {
+        switchSession(latest);
+        return;
+      }
       clearSession();
-      cancelAuth();
-      setPreview(null);
-      accept({ clientId: '' });
-      setIncludeOriginals(false);
+      switchSession({ clientId: '' });
       setNotice('disconnected');
     } catch {
       setError('storage');
@@ -266,7 +405,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
   function record(kind: 'uploaded' | 'restored', size: number, signal: AbortSignal) {
     const latest = readSession();
     if (signal.aborted) return;
-    if (!sessionMatches(current.current, latest)) {
+    if (!sameConnection(current.current, latest)) {
       switchSession(latest);
       return;
     }
@@ -274,58 +413,75 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     const key = kind === 'uploaded' ? 'uploadedAt' : 'restoredAt';
     const next = { ...latest, size, [key]: Date.now() };
     accept(next);
-    // The PUT or transaction has already committed. Do not ask the user to repeat it.
     try { saveSession(next); } catch { setError('summary'); }
   }
 
   function upload() {
     void perform('upload', async (signal) => {
-      const { buildOneDriveBackup, putBackup } = await loadTransfers();
-      if (signal.aborted) return;
-      const blob = await buildOneDriveBackup(includeOriginals);
-      const token = await authorized(signal);
-      await putBackup(token, blob, signal);
+      const { buildOneDriveBackup, putBackup } = await loadTransfers(signal);
+      const blob = await buildOneDriveBackup(includeOriginals, signal);
+      await withGraph(signal, (token) => putBackup(token, blob, signal));
       record('uploaded', blob.size, signal);
     });
   }
 
   function download() {
     void perform('download', async (signal) => {
-      const { getBackup, prepareOneDriveRestore, notebookReplacements } = await loadTransfers();
-      const token = await authorized(signal);
+      const { getBackup, prepareOneDriveRestore, notebookReplacements } = await loadTransfers(signal);
       const owner = current.current;
-      const blob = await getBackup(token, signal);
-      const bundle = await prepareOneDriveRestore(blob);
+      const blob = await withGraph(signal, (token) => getBackup(token, signal));
+      const bundle = await prepareOneDriveRestore(blob, signal);
       if (signal.aborted || !root.current?.getClientRects().length) return;
-      requireClosedReader(bundle);
-      const replacements = await notebookReplacements(bundle);
-      // More is kept mounted when navigating away. Never cover another page with a dialog.
-      if (!signal.aborted && sessionMatches(owner) && root.current?.getClientRects().length) {
-        requireClosedReader(bundle);
+      if (bundle.data.pdfDocuments.length) await ensureReadersClosed(signal);
+      const replacements = await notebookReplacements(bundle, undefined, signal);
+      // More is kept mounted behind other pages. Never open a modal over local notes.
+      if (!signal.aborted && sameConnection(owner) && root.current?.getClientRects().length) {
         setPreview({ bundle, size: blob.size, owner, replacements });
       }
     });
   }
 
-  function confirmRestore() {
+  function cancelTransfer() {
+    const task = operation.current;
+    if (!task || (task.kind !== 'upload' && task.kind !== 'download')) return;
+    task.controller.abort();
+    setError('cancelled');
+  }
+
+  const closePreview = useCallback(() => {
+    setPreview(null);
+    window.requestAnimationFrame(() => {
+      if (restoreButton.current?.getClientRects().length) restoreButton.current.focus();
+    });
+  }, []);
+
+  function confirmRestore(selected: ReadonlySet<string>) {
     if (!preview) return;
     void perform('merge', async (signal) => {
       setPreview(null);
-      // The download already loaded this module. Confirmation can finish offline.
       const { applyOneDriveRestore } = await import('./onedriveClient');
-      if (signal.aborted) return;
-      if (!sessionMatches(preview.owner)) throw new Error('expired');
-      requireClosedReader(preview.bundle);
-      const result = await applyOneDriveRestore(preview.bundle, undefined, preview.replacements);
+      const confirmed = new Map<string, NotebookReplacement>();
+      const skipped = new Set<string>();
+      for (const [uuid, choice] of preview.replacements) {
+        if (selected.has(uuid) && choice.canReplace) confirmed.set(uuid, choice);
+        else skipped.add(uuid);
+      }
+      const isCurrent = () => sameConnection(preview.owner);
+      if (preview.bundle.data.pdfDocuments.some((doc) => !skipped.has(doc.uuid))) await ensureReadersClosed(signal);
+      if (signal.aborted || !isCurrent()) throw new Error('expired');
+      const result = await applyOneDriveRestore(preview.bundle, undefined, confirmed, {
+        skipped, signal, isCurrent, checkReaders: () => ensureReadersClosed(signal),
+      });
       onDataChanged();
       setMissingDocs(result.missingBlobDocs);
+      setSkippedDocs(result.skippedDocs);
       record('restored', preview.size, signal);
     });
   }
 
-  const expired = Boolean(session.expired || (session.tokens && session.tokens.expiresAt <= now));
-  const status: OneDriveStatus = pending || busy === 'connect' ? 'connecting'
-    : busy ? 'syncing' : expired ? 'expired' : session.tokens ? 'connected' : 'disconnected';
+  const expired = Boolean(reauthorize || session.expired || (session.tokens && session.tokens.expiresAt <= now));
+  const status: OneDriveStatus = (pending && !popupClosed) || busy === 'connect' ? 'connecting'
+    : busy === 'refresh' ? 'refreshing' : busy ? 'syncing' : expired ? 'expired' : session.tokens ? 'connected' : 'disconnected';
   return (
     <section
       ref={root} aria-labelledby={titleId}
@@ -340,7 +496,8 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
       </div>
       <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{t('sync.onedrive.description')}</p>
       <OneDriveControls
-        clientId={clientId} redirectUri={oneDriveRedirectUri()}
+        clientId={clientId} redirectUri={oneDriveRedirectUri()} restoreButton={restoreButton}
+        popupClosed={popupClosed}
         connected={Boolean(session.tokens)} expired={expired}
         pending={Boolean(pending)} busy={Boolean(busy || preview)}
         signInLink={error === 'popup' ? pending?.url : undefined}
@@ -350,15 +507,20 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
         onFinish={(input) => { if (pending) finish(pending, input, true); }}
         onCancel={cancelAuth} onUpload={upload} onRestore={download} onDisconnect={disconnect}
       />
+      {(busy === 'upload' || busy === 'download') && (
+        <button type="button" className={oneDriveSecondary} onClick={cancelTransfer}>
+          {t('sync.onedrive.cancelTransfer')}
+        </button>
+      )}
       <OneDriveSummary
         expiresAt={session.tokens?.expiresAt} uploadedAt={session.uploadedAt}
         restoredAt={session.restoredAt} size={session.size} missingDocs={missingDocs}
-        error={error} notice={notice}
+        error={error} notice={notice} skippedDocs={skippedDocs} retryAfter={retryAfter}
       />
       {preview && (
         <OneDriveRestoreDialog
-          size={preview.size} onCancel={() => setPreview(null)} onConfirm={confirmRestore}
-          books={Array.from(preview.replacements.values(), (entry) => entry.title)}
+          size={preview.size} onCancel={closePreview} onConfirm={confirmRestore}
+          books={preview.replacements}
         />
       )}
     </section>
@@ -372,6 +534,8 @@ interface OneDriveControlsProps {
   expired: boolean;
   pending: boolean;
   signInLink?: string;
+  popupClosed: boolean;
+  restoreButton: RefObject<HTMLButtonElement>;
   busy: boolean;
   includeOriginals: boolean;
   onIncludeOriginalsChange: (value: boolean) => void;
@@ -449,9 +613,16 @@ function OneDriveControls(props: OneDriveControlsProps) {
           <span>{t('sync.onedrive.includeOriginals')}</span>
         </label>
       )}
+      {!pending && props.includeOriginals && (
+        <p className="leading-relaxed">{t('sync.onedrive.largeUpload')}</p>
+      )}
       {pending ? (
         <>
-          <p id={`${id}-manual`} className="leading-relaxed">{t('sync.onedrive.manualHint')}</p>
+          <p id={`${id}-manual`} className="leading-relaxed">
+            {t(externalSignIn() ? 'sync.onedrive.externalHint' : props.popupClosed
+              ? 'sync.onedrive.popupClosed' : 'sync.onedrive.manualHint')}
+            {' '}{t('sync.onedrive.pendingHint')}
+          </p>
           <label className="block font-medium">
             {t('sync.onedrive.callback')}
             <input
@@ -500,7 +671,7 @@ function OneDriveControls(props: OneDriveControlsProps) {
             <CloudUpload aria-hidden="true" className="h-4 w-4 shrink-0" />
             {t('sync.onedrive.upload')}
           </button>
-          <button type="button" disabled={busy || !ready} onClick={props.onRestore} className={oneDriveSecondary}>
+          <button type="button" ref={props.restoreButton} disabled={busy || !ready} onClick={props.onRestore} className={oneDriveSecondary}>
             <CloudDownload aria-hidden="true" className="h-4 w-4 shrink-0" />
             {t('sync.onedrive.restore')}
           </button>
@@ -519,12 +690,12 @@ function OneDriveControls(props: OneDriveControlsProps) {
   );
 }
 
-type OneDriveStatus = 'disconnected' | 'connected' | 'connecting' | 'syncing' | 'expired';
+type OneDriveStatus = 'disconnected' | 'connected' | 'connecting' | 'refreshing' | 'syncing' | 'expired';
 type OneDriveNotice = 'connected' | 'disconnected' | 'uploaded' | 'restored';
 
 function OneDriveBadge({ status }: { status: OneDriveStatus }) {
   const { t } = useI18n();
-  const busy = status === 'connecting' || status === 'syncing';
+  const busy = status === 'connecting' || status === 'syncing' || status === 'refreshing';
   const tone = busy
     ? 'bg-[var(--accent-container)] text-[var(--accent-on-container)]'
     : status === 'expired'
@@ -551,10 +722,12 @@ interface OneDriveSummaryProps {
   error?: string | null;
   notice?: OneDriveNotice | null;
   missingDocs?: number;
+  skippedDocs: number;
+  retryAfter?: number;
 }
 
 function OneDriveSummary({
-  expiresAt, uploadedAt, restoredAt, size, error, notice, missingDocs,
+  expiresAt, uploadedAt, restoredAt, size, error, notice, missingDocs, skippedDocs, retryAfter,
 }: OneDriveSummaryProps) {
   const { t, locale } = useI18n();
   const date = (time?: number) => time ? formatLocaleDate(time, locale) : t('sync.onedrive.never');
@@ -581,6 +754,7 @@ function OneDriveSummary({
       {error && (
         <p role="alert" className="rounded-xl bg-[var(--sem-danger-bg)] px-3 py-2.5 text-xs leading-relaxed text-[var(--sem-danger-fg)]">
           {t(errorKey)}
+          {retryAfter && <span className="block">{t('sync.onedrive.retryAfter', { seconds: retryAfter })}</span>}
           {expiresAt && needsRefresh(expiresAt) && (error === 'network' || error === 'retry') && (
             <span className="block">{t('sync.onedrive.refreshHint')}</span>
           )}
@@ -591,6 +765,11 @@ function OneDriveSummary({
           <p className="rounded-xl bg-[var(--sem-success-bg)] px-3 py-2.5 text-[var(--sem-success-fg)]">
             {t(`sync.onedrive.${notice}`)}
           </p>
+          {notice === 'restored' && skippedDocs > 0 && (
+            <p className="rounded-xl bg-[var(--sem-warn-bg)] px-3 py-2.5 text-[var(--sem-warn-fg)]">
+              {t('sync.onedrive.skippedDocs', { count: skippedDocs })}
+            </p>
+          )}
           {notice === 'restored' && Boolean(missingDocs) && (
             <p className="rounded-xl bg-[var(--sem-warn-bg)] px-3 py-2.5 text-[var(--sem-warn-fg)]">
               {t('sync.onedrive.missingDocs')} <strong>{missingDocs}</strong>
@@ -602,83 +781,123 @@ function OneDriveSummary({
   );
 }
 
+const SKIP_KEYS = {
+  missing: 'sync.onedrive.skipMissing',
+  template: 'sync.onedrive.skipTemplate',
+  deleted: 'sync.onedrive.skipDeleted',
+  protected: 'sync.onedrive.skipProtected',
+} as const;
+
 function OneDriveRestoreDialog({ size, books, onCancel, onConfirm }: {
   size: number;
-  books: string[];
+  books: ReadonlyMap<string, NotebookReplacement>;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (selected: ReadonlySet<string>) => void;
 }) {
   const { t } = useI18n();
   const title = useId();
   const detail = useId();
+  const overlay = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  const [approved, setApproved] = useState(false);
+  const [decisions, setDecisions] = useState(new Map<string, boolean>());
+  const undecided = Array.from(books).some(([id, book]) => book.canReplace && !decisions.has(id));
+  function choose(id: string, replace: boolean, active: boolean) {
+    setDecisions((previous) => {
+      const next = new Map(previous);
+      if (active) next.delete(id);
+      else next.set(id, replace);
+      return next;
+    });
+  }
   useEffect(() => registerBackHandler(() => {
-    // More keeps hidden subpages mounted. Let the visible page handle Back.
     if (!cancel.current?.getClientRects().length) return false;
     onCancel();
     return true;
   }), [onCancel]);
   useEffect(() => {
-    if (!cancel.current?.getClientRects().length) return;
-    const previous = document.activeElement;
-    cancel.current.focus();
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus();
-    };
+    if (!overlay.current?.getClientRects().length) return;
+    const blocked: Element[] = [];
+    // Keep the dialog in its own panel and preserve any pre-existing inert state.
+    for (let node: HTMLElement | null = overlay.current; node && node !== document.body; node = node.parentElement) {
+      for (const sibling of Array.from(node.parentElement?.children ?? [])) {
+        if (sibling !== node && !sibling.hasAttribute('inert')) {
+          sibling.setAttribute('inert', '');
+          blocked.push(sibling);
+        }
+      }
+    }
+    cancel.current?.focus({ preventScroll: true });
+    return () => { for (const sibling of blocked) sibling.removeAttribute('inert'); };
   }, []);
   return (
     <div
+      ref={overlay}
       className="folio-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={(event) => { if (event.target === event.currentTarget) onCancel(); }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') onCancel();
+        if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
         if (event.key === 'Tab') {
           event.preventDefault();
           const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input:enabled, button:enabled'));
           const index = controls.indexOf(event.target as HTMLElement);
-          controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
+          const step = event.shiftKey ? -1 : 1;
+          const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0) :
+            (index + step + controls.length) % controls.length;
+          controls[next]?.focus();
         }
       }}
     >
       <div
-        role="dialog" aria-modal="true" aria-labelledby={title} aria-describedby={detail}
-        className="folio-glass w-full max-w-md break-words rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
+        role="dialog" aria-modal="true" aria-labelledby={title} aria-describedby={detail} tabIndex={-1}
+        className="folio-glass flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden break-words rounded-2xl bg-[var(--surface-container)] shadow-2xl"
       >
-        <h3 id={title} className="text-base font-semibold text-[var(--text-primary)]">
-          {t('sync.onedrive.confirmTitle')}
-        </h3>
-        <p id={detail} className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-          {t('sync.onedrive.confirmDetail')}
-        </p>
-        <p className="mt-2 text-xs text-[var(--text-secondary)]">
-          {t('sync.onedrive.size')} <strong>{formatSizeLabel(size / 1024)}</strong>
-        </p>
-        {books.length > 0 && (
-          <div className="mt-3 rounded-xl bg-[var(--sem-warn-bg)] p-3 text-xs leading-relaxed text-[var(--sem-warn-fg)]">
-            <label className="flex min-h-11 items-start gap-2">
-              <input
-                type="checkbox" className="mt-0.5 h-4 w-4 shrink-0"
-                checked={approved} onChange={(event) => setApproved(event.target.checked)}
-              />
-              {t('sync.onedrive.replaceBooks', { count: books.length })}
-            </label>
-            <ul className="mt-1 max-h-24 list-disc overflow-auto pl-5">
-              {books.map((book, index) => <li key={index}>{book}</li>)}
-            </ul>
-          </div>
-        )}
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button
-            type="button" ref={cancel} onClick={onCancel}
-            className="min-h-11 rounded-xl border border-[var(--divider)] px-3.5 py-2 text-sm text-[var(--text-primary)]"
-          >
+        <div className="min-h-0 overflow-y-auto bg-[var(--surface-container)] p-5 pb-3">
+          <h3 id={title} className="text-base font-semibold text-[var(--text-primary)]">
+            {t('sync.onedrive.confirmTitle')}
+          </h3>
+          <p id={detail} className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+            {t('sync.onedrive.confirmDetail')}
+          </p>
+          <p className="mt-2 text-xs text-[var(--text-secondary)]">
+            {t('sync.onedrive.size')} <strong>{formatSizeLabel(size / 1024)}</strong>
+          </p>
+          {books.size > 0 && (
+            <div className="mt-3 space-y-2 text-xs leading-relaxed">
+              <p>{t('sync.onedrive.replaceBooks', { count: books.size })}</p>
+              {Array.from(books, ([id, book], index) => {
+                const choice = decisions.get(id);
+                const label = `${title}-doc-${index}`;
+                return (
+                  <div key={id} role="group" aria-labelledby={label} className="space-y-2 rounded-xl bg-[var(--surface-hover)] p-3">
+                    <strong id={label} className="block break-all text-sm text-[var(--text-primary)]">{book.title}</strong>
+                    {book.reason === 'replace' || book.reason === 'remove' ? (
+                      <>
+                        <button type="button" aria-pressed={choice === false}
+                          onClick={() => choose(id, false, choice === false)}
+                          className={choice === false ? oneDrivePrimary : oneDriveSecondary}>
+                          {t('sync.onedrive.keepOne')}
+                        </button>
+                        <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg bg-[var(--sem-warn-bg)] p-2 text-[var(--sem-warn-fg)]">
+                          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={choice === true}
+                            onChange={() => choose(id, true, choice === true)} />
+                          {t(book.reason === 'remove' ? 'sync.onedrive.removeOne' : 'sync.onedrive.replaceOne')}
+                        </label>
+                      </>
+                    ) : (
+                      <span className="block text-[var(--text-secondary)]">{t(SKIP_KEYS[book.reason])}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[var(--divider)] bg-[var(--surface-container)] px-5 py-3">
+          <button type="button" ref={cancel} onClick={onCancel} className={oneDriveSecondary}>
             {t('sync.onedrive.cancel')}
           </button>
-          <button
-            type="button" disabled={books.length > 0 && !approved} onClick={onConfirm}
-            className="min-h-11 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
-          >
+          <button type="button" disabled={undecided} className={oneDrivePrimary}
+            onClick={() => onConfirm(new Set([...decisions].filter(([, replace]) => replace).map(([id]) => id)))}>
             {t('sync.onedrive.confirmRestore')}
           </button>
         </div>
