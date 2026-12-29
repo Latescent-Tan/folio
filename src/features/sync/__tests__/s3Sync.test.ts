@@ -119,6 +119,37 @@ describe('S3 URL 拼接与预设配置', () => {
     });
     expect(vhostRoot.toString()).toBe('https://my-bucket.oss-cn-hangzhou.aliyuncs.com/');
   });
+
+  it('拒绝包含非法字符的 bucket，且不双重编码 endpoint 既有路径', () => {
+    expect(() =>
+      buildS3ObjectUrl({
+        endpoint: 'https://oss-cn-hangzhou.aliyuncs.com',
+        bucket: 'my/bucket',
+        objectKey: S3_BACKUP_OBJECT_KEY,
+        forcePathStyle: false,
+      }),
+    ).toThrow('INVALID_BUCKET');
+
+    expect(() =>
+      buildS3ObjectUrl({
+        endpoint: 'https://oss-cn-hangzhou.aliyuncs.com',
+        bucket: 'my bucket',
+        objectKey: S3_BACKUP_OBJECT_KEY,
+        forcePathStyle: true,
+      }),
+    ).toThrow('INVALID_BUCKET');
+
+    const encodedBase = buildS3ObjectUrl({
+      endpoint: 'https://minio.example.com:9000/my%20sub/',
+      bucket: 'my-bucket',
+      prefix: 'folio/',
+      objectKey: S3_BACKUP_OBJECT_KEY,
+      forcePathStyle: true,
+    });
+    expect(encodedBase.toString()).toBe(
+      'https://minio.example.com:9000/my%20sub/my-bucket/folio/folio-backup-latest.zip',
+    );
+  });
 });
 
 describe('AWS Signature V4 确定性签名', () => {
@@ -300,8 +331,40 @@ describe('S3 XML 错误解析与双端网络层', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('Web 环境遇到 fetch TypeError 时标记 isCorsBlocked', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+  it('Electron netRequest 返回带偏移的 Uint8Array 时精确切片为 ArrayBuffer', async () => {
+    const raw = new TextEncoder().encode('XXhelloYY');
+    const slice = raw.subarray(2, 7); // "hello", byteOffset=2
+    const netRequest = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: { 'Content-Type': 'application/zip' },
+      body: slice,
+    }));
+    (globalThis as { window?: unknown }).window = {
+      folioDesktop: {
+        isElectron: true,
+        platform: 'win32',
+        openExternal: vi.fn(),
+        netRequest,
+      },
+    };
+    const cfg = {
+      ...createDefaultS3SyncConfig(),
+      endpoint: 'https://oss-cn-hangzhou.aliyuncs.com',
+      bucket: 'my-bucket',
+      accessKeyId: 'AK',
+      secretAccessKey: 'SK',
+    };
+    const res = await s3GetObject(cfg);
+    expect(res.ok).toBe(true);
+    expect(res.headers['content-type']).toBe('application/zip');
+    expect(new TextDecoder().decode(res.data)).toBe('hello');
+  });
+
+  it('Web 环境 fetch 显式设置 credentials: omit，且 TypeError 时标记 isCorsBlocked', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
     const cfg = {
       ...createDefaultS3SyncConfig(),
       endpoint: 'https://oss-cn-hangzhou.aliyuncs.com',
@@ -310,6 +373,10 @@ describe('S3 XML 错误解析与双端网络层', () => {
       secretAccessKey: 'SK',
     };
     const res = await s3HeadObject(cfg);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ credentials: 'omit' }),
+    );
     expect(res.ok).toBe(false);
     expect(res.isCorsBlocked).toBe(true);
   });

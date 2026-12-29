@@ -129,6 +129,9 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
     if (!cfg.endpoint || !cfg.region || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey) {
       return t('sync.s3.missingFields');
     }
+    if (/[\s/?#\\]/.test(cfg.bucket)) {
+      return t('sync.s3.err.NoSuchBucket');
+    }
     try {
       const parsed = new URL(cfg.endpoint);
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
@@ -162,63 +165,65 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
     setNotice('');
     setErrorMsg('');
     setShowCorsHelp(false);
-    const cleaned = await persistConfig(config, true);
-    const invalid = validateForRequest(cleaned);
-    if (invalid) {
-      setErrorMsg(invalid);
-      return;
-    }
+    try {
+      const cleaned = await persistConfig(config, true);
+      const invalid = validateForRequest(cleaned);
+      if (invalid) {
+        setErrorMsg(invalid);
+        return;
+      }
 
-    setBusyMsg(t('sync.s3.busyTest'));
-    const bucketRes = await s3HeadBucket(cleaned);
-    if (bucketRes.isCorsBlocked) {
-      setBusyMsg('');
-      setShowCorsHelp(true);
-      return;
-    }
-    if (bucketRes.status === 404) {
-      setBusyMsg('');
-      setErrorMsg(t('sync.s3.err.NoSuchBucket'));
-      return;
-    }
-    if (!bucketRes.ok && bucketRes.status !== 403) {
-      setBusyMsg('');
-      setErrorMsg(formatS3Error(bucketRes));
-      return;
-    }
+      setBusyMsg(t('sync.s3.busyTest'));
+      const bucketRes = await s3HeadBucket(cleaned);
+      if (bucketRes.isCorsBlocked) {
+        setShowCorsHelp(true);
+        return;
+      }
+      if (bucketRes.status === 404) {
+        setErrorMsg(t('sync.s3.err.NoSuchBucket'));
+        return;
+      }
+      if (!bucketRes.ok && bucketRes.status !== 403) {
+        setErrorMsg(formatS3Error(bucketRes));
+        return;
+      }
 
-    const objRes = await s3HeadObject(cleaned, S3_BACKUP_OBJECT_KEY);
-    setBusyMsg('');
-    if (objRes.ok) {
-      setNotice(t('sync.s3.testOkExists', { key: objectKeyLabel(cleaned) }));
-      return;
+      const objRes = await s3HeadObject(cleaned, S3_BACKUP_OBJECT_KEY);
+      if (objRes.ok) {
+        setNotice(t('sync.s3.testOkExists', { key: objectKeyLabel(cleaned) }));
+        return;
+      }
+      if (
+        objRes.status === 404 &&
+        (!objRes.errorCode || objRes.errorCode === 'NoSuchKey' || objRes.errorCode === 'NotFound')
+      ) {
+        setNotice(t('sync.s3.testOkReady'));
+        return;
+      }
+      if (objRes.isCorsBlocked) {
+        setShowCorsHelp(true);
+        return;
+      }
+      setErrorMsg(formatS3Error(objRes));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyMsg('');
     }
-    if (
-      objRes.status === 404 &&
-      (!objRes.errorCode || objRes.errorCode === 'NoSuchKey' || objRes.errorCode === 'NotFound')
-    ) {
-      setNotice(t('sync.s3.testOkReady'));
-      return;
-    }
-    if (objRes.isCorsBlocked) {
-      setShowCorsHelp(true);
-      return;
-    }
-    setErrorMsg(formatS3Error(objRes));
   };
 
   const handleUploadBackup = async () => {
     setNotice('');
     setErrorMsg('');
     setShowCorsHelp(false);
-    const cleaned = await persistConfig(config, true);
-    const invalid = validateForRequest(cleaned);
-    if (invalid) {
-      setErrorMsg(invalid);
-      return;
-    }
-
     try {
+      const cleaned = await persistConfig(config, true);
+      const invalid = validateForRequest(cleaned);
+      if (invalid) {
+        setErrorMsg(invalid);
+        return;
+      }
+
       const key = objectKeyLabel(cleaned);
       setBusyMsg(t('sync.s3.busyUpload', { key }));
       const { blob, sizeKB } = await buildZipBundleBlob({
@@ -226,7 +231,6 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
         sourceKind: 'cloud_sync',
       });
       const res = await s3PutObject(cleaned, blob, S3_BACKUP_OBJECT_KEY);
-      setBusyMsg('');
       if (!res.ok) {
         if (res.isCorsBlocked) setShowCorsHelp(true);
         else setErrorMsg(formatS3Error(res));
@@ -237,8 +241,9 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
       await persistConfig({ ...cleaned, lastSyncAt: Date.now(), lastSyncSummary: summary }, true);
       setNotice(summary);
     } catch (err) {
-      setBusyMsg('');
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyMsg('');
     }
   };
 
@@ -247,41 +252,43 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
     setNotice('');
     setErrorMsg('');
     setShowCorsHelp(false);
-    const cleaned = await persistConfig(config, true);
-    const invalid = validateForRequest(cleaned);
-    if (invalid) {
-      setErrorMsg(invalid);
-      return;
-    }
-
     try {
+      const cleaned = await persistConfig(config, true);
+      const invalid = validateForRequest(cleaned);
+      if (invalid) {
+        setErrorMsg(invalid);
+        return;
+      }
+
       setBusyMsg(t('sync.s3.busyRestore'));
       const res = await s3GetObject(cleaned, S3_BACKUP_OBJECT_KEY);
       if (!res.ok || !res.data) {
-        setBusyMsg('');
         if (res.isCorsBlocked) setShowCorsHelp(true);
         else setErrorMsg(formatS3Error(res));
         return;
       }
       const parsed = await parseAndValidateZipBundle(res.data);
       if (!parsed.valid || !parsed.bundle) {
-        setBusyMsg('');
         setErrorMsg(parsed.reason || t('sync.s3.restoreInvalid'));
         return;
       }
       const report = await applyBundleToDatabase(parsed.bundle, restoreMode);
-      setBusyMsg('');
       const summary = t('sync.s3.restoreOk', {
         mistakes: report.mistakesApplied,
         notes: report.notesApplied,
         docs: report.documentsApplied,
       });
+      const missingTip =
+        report.missingBlobDocs > 0
+          ? t('sync.missingBlobTip', { n: report.missingBlobDocs })
+          : '';
       await persistConfig({ ...cleaned, lastSyncAt: Date.now(), lastSyncSummary: summary }, true);
-      setNotice(summary);
+      setNotice(`${summary}${missingTip}`);
       onDataChanged();
     } catch (err) {
-      setBusyMsg('');
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyMsg('');
     }
   };
 
@@ -352,7 +359,7 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
             }
             placeholder={currentPreset.endpointExample}
             autoComplete="off"
-            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
           />
         </div>
 
@@ -366,7 +373,7 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
             onChange={(e) => setConfig((p) => ({ ...p, region: e.target.value }))}
             placeholder={currentPreset.region}
             autoComplete="off"
-            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
           />
         </div>
 
@@ -380,7 +387,7 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
             onChange={(e) => setConfig((p) => ({ ...p, bucket: e.target.value }))}
             placeholder={t('sync.s3.bucketPlaceholder')}
             autoComplete="off"
-            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
           />
         </div>
 
@@ -394,7 +401,7 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
             onChange={(e) => setConfig((p) => ({ ...p, accessKeyId: e.target.value }))}
             placeholder={t('sync.s3.accessKeyPlaceholder')}
             autoComplete="off"
-            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
           />
         </div>
 
@@ -409,7 +416,7 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
               onChange={(e) => setConfig((p) => ({ ...p, secretAccessKey: e.target.value }))}
               placeholder={t('sync.s3.secretKeyPlaceholder')}
               autoComplete="off"
-              className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] py-2 pl-3 pr-9 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+              className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] py-2 pl-3 pr-9 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
             />
             <button
               type="button"
@@ -432,7 +439,7 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
             onChange={(e) => setConfig((p) => ({ ...p, prefix: e.target.value }))}
             placeholder="folio/"
             autoComplete="off"
-            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
           />
         </div>
 
@@ -495,6 +502,13 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
           type="button"
           disabled={Boolean(busyMsg)}
           onClick={() => {
+            const invalid = validateForRequest(sanitizeConfig(config));
+            if (invalid) {
+              setNotice('');
+              setShowCorsHelp(false);
+              setErrorMsg(invalid);
+              return;
+            }
             setRestoreMode('smart_merge');
             setRestoreModalOpen(true);
           }}

@@ -167,6 +167,9 @@ export function buildS3ObjectUrl(params: {
   if (!bucket) {
     throw new Error('EMPTY_BUCKET');
   }
+  if (/[\s/?#\\]/.test(bucket)) {
+    throw new Error('INVALID_BUCKET');
+  }
 
   const basePath = parsed.pathname.replace(/\/+$/, '');
   const prefix = normalizeS3Prefix(params.prefix ?? '');
@@ -180,13 +183,13 @@ export function buildS3ObjectUrl(params: {
         .map((s) => s.replace(/^\/+|\/+$/g, ''))
         .filter(Boolean)
         .join('/');
-      parsed.pathname = encodeCanonicalUriPath(`/${joined}`);
+      parsed.pathname = canonicalizeUriPath(`/${joined}`);
     } else {
       const joined = [basePath, bucket, relativeKey]
         .map((s) => s.replace(/^\/+|\/+$/g, ''))
         .filter(Boolean)
         .join('/');
-      parsed.pathname = encodeCanonicalUriPath(`/${joined}`);
+      parsed.pathname = canonicalizeUriPath(`/${joined}`);
     }
   } else {
     const bucketHostPrefix = `${bucket.toLowerCase()}.`;
@@ -197,7 +200,7 @@ export function buildS3ObjectUrl(params: {
       .map((s) => s.replace(/^\/+|\/+$/g, ''))
       .filter(Boolean)
       .join('/');
-    parsed.pathname = encodeCanonicalUriPath(joined ? `/${joined}` : '/');
+    parsed.pathname = canonicalizeUriPath(joined ? `/${joined}` : '/');
   }
 
   parsed.search = '';
@@ -450,6 +453,17 @@ function isElectronNetAvailable(): boolean {
   );
 }
 
+function normalizeToArrayBuffer(body: unknown): ArrayBuffer {
+  if (body instanceof ArrayBuffer) return body;
+  if (ArrayBuffer.isView(body)) {
+    const view = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+    const copy = new Uint8Array(view.byteLength);
+    copy.set(view);
+    return copy.buffer;
+  }
+  return new ArrayBuffer(0);
+}
+
 /**
  * 双端网络适配：
  * - Electron 桌面端且存在 window.folioDesktop.netRequest 时，优先走主进程原生网络通道绕过 CORS；
@@ -463,6 +477,7 @@ async function executeS3Transport(params: {
   timeoutMs?: number;
 }): Promise<S3TransportResult<ArrayBuffer>> {
   const timeoutMs = params.timeoutMs ?? 60_000;
+  let timedOut = false;
 
   try {
     if (isElectronNetAvailable()) {
@@ -477,23 +492,17 @@ async function executeS3Transport(params: {
       for (const [key, value] of Object.entries(resp.headers ?? {})) {
         respHeaders[key.toLowerCase()] = value;
       }
-      let errorBytes: Uint8Array | undefined;
-      if (!resp.ok && resp.body) {
-        if (resp.body instanceof ArrayBuffer) {
-          errorBytes = new Uint8Array(resp.body);
-        } else if (ArrayBuffer.isView(resp.body)) {
-          const view = resp.body as ArrayBufferView;
-          errorBytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-        }
-      }
+      const bodyBuf = normalizeToArrayBuffer(resp.body);
       const text =
-        errorBytes && errorBytes.byteLength > 0 ? new TextDecoder().decode(errorBytes) : '';
+        !resp.ok && bodyBuf.byteLength > 0
+          ? new TextDecoder().decode(new Uint8Array(bodyBuf))
+          : '';
       const parsedErr = !resp.ok ? parseS3XmlError(text) : null;
       return {
         ok: resp.ok,
         status: resp.status,
         headers: respHeaders,
-        data: resp.ok ? resp.body : undefined,
+        data: resp.ok ? bodyBuf : undefined,
         errorCode: parsedErr?.code,
         errorMessage: parsedErr?.message || resp.statusText,
       };
@@ -502,13 +511,17 @@ async function executeS3Transport(params: {
     const controller = new AbortController();
     const timer =
       typeof setTimeout === 'function'
-        ? setTimeout(() => controller.abort(), timeoutMs)
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs)
         : undefined;
     try {
       const resp = await fetch(params.url, {
         method: params.method,
         headers: params.headers,
         body: params.body ? (params.body as BodyInit) : undefined,
+        credentials: 'omit',
         signal: controller.signal,
       });
       const respHeaders: Record<string, string> = {};
@@ -537,6 +550,15 @@ async function executeS3Transport(params: {
       if (timer !== undefined) clearTimeout(timer);
     }
   } catch (err) {
+    if (timedOut) {
+      return {
+        ok: false,
+        status: 0,
+        headers: {},
+        isCorsBlocked: false,
+        rawError: 'Request timed out',
+      };
+    }
     const errName = (err as { name?: string })?.name ?? '';
     const errMsg = err instanceof Error ? err.message : String(err ?? '');
     const isCors =
