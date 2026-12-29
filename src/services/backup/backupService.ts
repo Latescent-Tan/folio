@@ -1,5 +1,6 @@
 import { saveOrShareExportFile } from '../../platform/fileExport';
 import { db, type StudyWorkbenchDB } from '../../db/database';
+import { LOCAL_ONLY_SETTING_KEYS } from '../sync/types';
 import type {
   AppSetting,
   MistakeRecord,
@@ -24,19 +25,24 @@ export interface WorkbenchBackupPayload {
 
 export async function buildBackupPayload(options: {
   includeApiKeys?: boolean;
+  targetDb?: StudyWorkbenchDB;
 }): Promise<WorkbenchBackupPayload> {
   const includeApiKeys = Boolean(options.includeApiKeys);
+  const targetDb = options.targetDb ?? db;
   const [mistakes, notes, slotConfigs, usageLogs, appSettings] = await Promise.all([
-    db.mistakes.toArray(),
-    db.notes.toArray(),
-    db.slotConfigs.toArray(),
-    db.usageLogs.toArray(),
-    db.appSettings.toArray(),
+    targetDb.mistakes.toArray(),
+    targetDb.notes.toArray(),
+    targetDb.slotConfigs.toArray(),
+    targetDb.usageLogs.toArray(),
+    targetDb.appSettings.toArray(),
   ]);
 
   const safeSlotConfigs = includeApiKeys
     ? slotConfigs
     : slotConfigs.map((cfg) => ({ ...cfg, apiKey: '' }));
+  const safeAppSettings = appSettings.filter(
+    (row) => !LOCAL_ONLY_SETTING_KEYS.has(row.key),
+  );
 
   return {
     schemaVersion: 1,
@@ -48,7 +54,7 @@ export async function buildBackupPayload(options: {
       notes,
       slotConfigs: safeSlotConfigs,
       usageLogs,
-      appSettings,
+      appSettings: safeAppSettings,
     },
   };
 }
