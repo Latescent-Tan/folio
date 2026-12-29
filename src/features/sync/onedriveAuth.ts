@@ -183,6 +183,7 @@ export const ONEDRIVE_SESSION_KEY = 'folio.onedrive.session.v1';
 export interface OneDriveSession {
   clientId: string;
   connectionId?: string;
+  generation?: number;
   tokens?: OneDriveTokens;
   refreshAfter?: number;
   expired?: boolean;
@@ -220,6 +221,9 @@ function cleanSession(value: OneDriveSession): OneDriveSession {
     ) {
       session.tokens = { accessToken, refreshToken, expiresAt };
       if (isToken(value.connectionId)) session.connectionId = value.connectionId;
+      if (typeof value.generation === 'number' && Number.isSafeInteger(value.generation) && value.generation > 0) {
+        session.generation = value.generation;
+      }
       if (validSessionTime(value.refreshAfter) && value.refreshAfter <= Date.now() + 60_000) {
         session.refreshAfter = value.refreshAfter;
       }
@@ -511,6 +515,7 @@ export function takeAuthorizationCode(
 
 export function sessionMatches(expected: OneDriveSession, actual = readSession()): boolean {
   return actual.clientId === expected.clientId && actual.connectionId === expected.connectionId &&
+    actual.generation === expected.generation &&
     actual.expired === expected.expired &&
     actual.tokens?.accessToken === expected.tokens?.accessToken &&
     actual.tokens?.expiresAt === expected.tokens?.expiresAt &&
@@ -528,11 +533,17 @@ export function sameConnection(expected: OneDriveSession, actual = readSession()
 
 const REFRESH_LOCK = 'folio:onedrive:refresh';
 const LEASE_MS = 45_000; // Longer than the token request's 30-second timeout.
-type RefreshLease = { name: string; owner: string; until: number };
+type RefreshLease = {
+  name: string;
+  owner: string;
+  until: number;
+  consumed?: { connection: string; generation: number };
+};
+type RefreshTask = (lease: RefreshLease, stillOwns: () => Promise<boolean>) => Promise<OneDriveSession>;
 
 async function withRefreshLock(
   signal: AbortSignal,
-  run: (stillOwnsLease?: () => Promise<boolean>) => Promise<OneDriveSession>,
+  run: RefreshTask,
 ): Promise<OneDriveSession> {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
     const waiting = new AbortController();
@@ -542,7 +553,7 @@ async function withRefreshLock(
     try {
       return await navigator.locks.request(REFRESH_LOCK, { signal: waiting.signal }, () => {
         clearTimeout(timer);
-        return run();
+        return withRefreshLease(signal, run);
       });
     } catch (error) {
       if (waiting.signal.aborted) throw new Error(signal.aborted ? 'network' : 'retry');
@@ -553,9 +564,15 @@ async function withRefreshLock(
     }
   }
 
-  // Older WebViews: acquire atomically, then release the IDB transaction before
-  // going online. This database contains no credentials and never locks notes.
+  return withRefreshLease(signal, run);
+}
+
+// The lock queue and localStorage changes are delivered independently by
+// different browser processes. Use one atomic receipt for both Web Locks and
+// older WebViews. It contains no tokens, client ID or user data.
+async function withRefreshLease(signal: AbortSignal, run: RefreshTask): Promise<OneDriveSession> {
   const owner = randomPkceValue();
+  const lease: RefreshLease = { name: REFRESH_LOCK, owner, until: 0 };
   const db = new Dexie('folio.onedrive.locks');
   db.version(1).stores({ leases: 'name' });
   const leases = db.table<RefreshLease, string>('leases');
@@ -569,19 +586,23 @@ async function withRefreshLock(
         const current = await leases.get(REFRESH_LOCK);
         const now = Date.now();
         if (current && current.until > now && current.until <= now + LEASE_MS) return false;
-        await leases.put({ name: REFRESH_LOCK, owner, until: now + LEASE_MS });
+        lease.until = now + LEASE_MS;
+        lease.consumed = current?.consumed;
+        await leases.put(lease);
         return true;
       }).catch(() => { throw new Error('storage'); });
       if (!acquired) await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    return await run(async () => {
-      const lease = await leases.get(REFRESH_LOCK);
-      return lease?.owner === owner && lease.until > Date.now();
+    return await run(lease, async () => {
+      const active = await leases.get(REFRESH_LOCK);
+      return active?.owner === owner && active.until > Date.now();
     });
   } finally {
     if (acquired) {
       await db.transaction('rw', leases, async () => {
-        if ((await leases.get(REFRESH_LOCK))?.owner === owner) await leases.delete(REFRESH_LOCK);
+        if ((await leases.get(REFRESH_LOCK))?.owner !== owner) return;
+        if (lease.consumed) await leases.put({ ...lease, owner: '', until: 0 });
+        else await leases.delete(REFRESH_LOCK);
       }).catch(() => { /* A failed release expires without touching a successor. */ });
     }
     db.close();
@@ -611,11 +632,22 @@ export async function refreshSession(
 
   const initial = currentSession();
   if (!force && !needsRefresh(initial.tokens.expiresAt)) return initial;
-  return withRefreshLock(signal, async (stillOwnsLease) => {
+  return withRefreshLock(signal, async (lease, stillOwnsLease) => {
     // A previous waiter may already have rotated the credentials, including
     // when Graph rejected the old access token before its nominal expiry.
-    const active = currentSession();
+    let active = currentSession();
+    // A peer can acquire the lock before the previous tab's storage mutation is
+    // visible. Wait only for that consumed grant. Never retry it on timeout.
+    const previous = lease.consumed;
+    for (let i = 0; previous && previous.connection === active.connectionId &&
+        previous.generation >= (active.generation ?? 0); i++) {
+      if (i >= 30) throw new Error('retry');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      active = currentSession();
+    }
     if (!needsRefresh(active.tokens.expiresAt) && (!force || !sessionMatches(session, active))) return active;
+    if (!active.connectionId) throw new Error('storage');
+    const consumed = { connection: active.connectionId, generation: active.generation ?? 0 };
     let result: OneDriveTokens | Error;
     try {
       result = await requestTokens(active.clientId, { refreshToken: active.tokens.refreshToken }, signal);
@@ -623,7 +655,7 @@ export async function refreshSession(
       result = error instanceof Error ? error : new Error('network');
     }
 
-    const ownsLease = !stillOwnsLease || await stillOwnsLease();
+    const ownsLease = await stillOwnsLease();
     const latest = currentSession();
     if (!sessionMatches(active, latest)) {
       if (needsRefresh(latest.tokens.expiresAt)) throw new Error('retry');
@@ -631,7 +663,10 @@ export async function refreshSession(
     }
     if (!ownsLease) throw new Error('retry');
     if (result instanceof Error) {
-      if (result.message === 'expired') saveSession({ ...latest, tokens: undefined, expired: true });
+      if (result.message === 'expired') {
+        saveSession({ ...latest, tokens: undefined, expired: true });
+        lease.consumed = consumed;
+      }
       throw result;
     }
 
@@ -639,8 +674,9 @@ export async function refreshSession(
     // too short for a transfer. Share the cooldown across tabs and reloads.
     const now = Date.now();
     const refreshAfter = result.expiresAt - now <= 60_000 ? now + 60_000 : undefined;
-    const updated = { ...latest, tokens: result, refreshAfter };
+    const updated = { ...latest, tokens: result, refreshAfter, generation: consumed.generation + 1 };
     saveSession(updated);
+    lease.consumed = consumed;
     if (refreshAfter) throw new Error('retry');
     return updated;
   });

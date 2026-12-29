@@ -1352,6 +1352,32 @@ describe('OneDrive refresh isolation', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['Web Locks', 'success'], ['Web Locks', 'invalid_grant'],
+    ['IndexedDB', 'success'], ['IndexedDB', 'invalid_grant'],
+  ])('waits for delayed localStorage after %s hands over a %s rotation', async (mode, outcome) => {
+    const locks = { request: (_name: string, _options: unknown, fn: () => Promise<unknown>) => fn() };
+    vi.stubGlobal('navigator', mode === 'Web Locks' ? { locks } : {});
+    const old = connect();
+    fetchMock.mockResolvedValueOnce(outcome === 'success' ? Response.json(nextTokens) : revoked());
+    const initial = refreshSession(old, signal());
+    if (outcome === 'success') await initial;
+    else await expect(initial).rejects.toThrow('expired');
+    const stored = readSession();
+    // Some browser processes deliver the lock grant before synchronizing
+    // their storage snapshot. The old grant must not be redeemed a second time.
+    const read = localStorage.getItem.bind(localStorage);
+    const stale = vi.spyOn(localStorage, 'getItem');
+    let pending = 4;
+    stale.mockImplementation((key) => pending-- > 0 ? JSON.stringify(old) : read(key));
+    const queued = refreshSession(old, signal());
+    if (outcome === 'success') await expect(queued).resolves.toEqual(stored);
+    else await expect(queued).rejects.toThrow('expired');
+    expect(pending).toBeLessThan(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readSession()).toEqual(stored);
+  });
+
   it.each(['failure first', 'success first'])('ignores a lease loser after a tab resumes (%s)', async (order) => {
     vi.stubGlobal('navigator', {});
     const clock = Date.now;
