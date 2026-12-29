@@ -234,6 +234,7 @@ export function clearSession(): void {
 
 const ONEDRIVE_AUTHORIZE_ENDPOINT = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize';
 const ONE_DRIVE_STATE = /^od-[A-Za-z0-9_-]{43}$/;
+let desktopRedirect: string | undefined;
 
 function externalSignIn(): boolean {
   return Boolean(window.folioDesktop?.isElectron || window.location.protocol === 'folio:' ||
@@ -242,6 +243,20 @@ function externalSignIn(): boolean {
 
 export function oneDriveRedirectUri(): string {
   // An external browser cannot navigate to the packaged app's private origin.
+  if (window.location.protocol === 'folio:') {
+    // Entra matches localhost by path, ignoring the port. Keep one stable
+    // registration hint for this window and avoid relying on privileged port 80.
+    if (!desktopRedirect) {
+      try {
+        const port = 49_152 + (crypto.getRandomValues(new Uint16Array(1))[0] % 16_384);
+        desktopRedirect = `http://localhost:${port}/folio-onedrive`;
+      } catch {
+        // The sign-in action itself reports missing Web Crypto.
+        return 'http://localhost/folio-onedrive';
+      }
+    }
+    return desktopRedirect;
+  }
   return externalSignIn() ? 'http://localhost/folio-onedrive' : window.location.origin + window.location.pathname;
 }
 
@@ -300,6 +315,35 @@ function relayOneDriveFragment() {
 }
 relayOneDriveFragment();
 
+// A host with a loopback receiver can return the OAuth fragment to the same
+// app page without a reload or a new preload API. Otherwise manual paste remains available.
+function listenForDesktopReturn(state: string, redirectUri: string, receive: (url: string) => void) {
+  const base = window.location.href.split('#')[0];
+  const waiting = '#onedrive=' + state + '&port=' + new URL(redirectUri).port;
+  // A packaged host can observe same-page navigation. This contains only
+  // public request parameters, never the verifier or any token.
+  try { window.history.replaceState(null, '', base + waiting); } catch { /* Manual paste is independent. */ }
+  const stop = () => {
+    window.removeEventListener('hashchange', changed);
+    if (window.location.hash === waiting) {
+      try { window.history.replaceState(null, '', base); } catch { /* Restricted history. */ }
+    }
+  };
+  function changed() {
+    const fragment = window.location.hash;
+    if (new URLSearchParams(fragment.slice(1)).get('state') !== state) return;
+    const raw = redirectUri + fragment;
+    try { parseOneDriveCallback(raw, { state, redirectUri }, false); } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'denied') return;
+    }
+    stop();
+    try { window.history.replaceState(null, '', base); } catch { /* Restricted history. */ }
+    receive(raw);
+  }
+  window.addEventListener('hashchange', changed);
+  return stop;
+}
+
 export async function launchOneDrive(
   url: string,
   popup: Window | null,
@@ -315,9 +359,16 @@ export async function launchOneDrive(
   }
   try {
     if (externalSignIn()) {
-      if (window.folioDesktop?.openExternal) await window.folioDesktop.openExternal(url);
-      else await openExternalUrl(url);
-      return () => {};
+      const desktop = window.location.protocol === 'folio:';
+      const stop = desktop ? listenForDesktopReturn(state, redirectUri, onCallback) : () => {};
+      try {
+        if (window.folioDesktop?.openExternal) await window.folioDesktop.openExternal(url);
+        else await openExternalUrl(url);
+        return stop;
+      } catch {
+        stop();
+        throw new Error('popup');
+      }
     }
     if (!popup || popup.closed) throw new Error('popup');
     popup.location.replace(url);

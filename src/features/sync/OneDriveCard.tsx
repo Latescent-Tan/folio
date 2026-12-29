@@ -63,6 +63,22 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     setError(null);
   }, []);
 
+  const switchSession = useCallback((other: OneDriveSession) => {
+    // Storage notifications may trail an in-flight response. Every transition
+    // to another session must discard the old account's preview and consent.
+    operation.current?.controller.abort();
+    if (operation.current?.kind !== 'merge') {
+      operation.current = null;
+      setBusy(null);
+    }
+    cancelAuth();
+    setPreview(null);
+    setNotice(null);
+    setIncludeOriginals(false);
+    nextRefresh.current = 0;
+    accept(other);
+  }, [accept, cancelAuth]);
+
   useEffect(() => {
     function changed(event: StorageEvent) {
       if (event.key !== null && event.key !== ONEDRIVE_SESSION_KEY) return;
@@ -72,18 +88,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
         if (other.clientId) accept({ ...other, tokens: current.current.tokens });
         return;
       }
-      // The local transaction, once confirmed, must retain its lock until it settles.
-      operation.current?.controller.abort();
-      if (operation.current?.kind !== 'merge') {
-        operation.current = null;
-        setBusy(null);
-      }
-      cancelAuth();
-      setPreview(null);
-      setNotice(null);
-      setIncludeOriginals(false);
-      nextRefresh.current = 0;
-      accept(other);
+      switchSession(other);
     }
     window.addEventListener('storage', changed);
     return () => {
@@ -93,7 +98,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
       stopListening.current?.();
       activeAuth.current = null;
     };
-  }, [accept, cancelAuth]);
+  }, [accept, switchSession]);
 
   useEffect(() => {
     if (!pending) return;
@@ -117,15 +122,16 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     } catch (reason) {
       if (controller.signal.aborted) return;
       let code = reason instanceof Error ? reason.message : 'failed';
+      const latest = readSession();
+      if (code !== 'storage' && !sessionMatches(current.current, latest)) {
+        switchSession(latest);
+        return;
+      }
       if (current.current.tokens && ['expired', 'denied', 'invalidClient'].includes(code)) {
-        if (!sessionMatches(current.current)) {
-          accept(readSession());
-        } else {
-          const expired = { ...current.current, tokens: undefined, expired: true };
-          try { saveSession(expired); } catch { code = 'storage'; }
-          accept(expired);
-          setIncludeOriginals(false);
-        }
+        const expired = { ...latest, tokens: undefined, expired: true };
+        try { saveSession(expired); } catch { code = 'storage'; }
+        accept(expired);
+        setIncludeOriginals(false);
       }
       setError(code || 'failed');
     } finally {
@@ -134,7 +140,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
         setBusy(null);
       }
     }
-  }, [accept]);
+  }, [accept, switchSession]);
 
   const authorized = useCallback(async (signal: AbortSignal) => {
     requireNetwork();
@@ -245,10 +251,15 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
   }
 
   function record(kind: 'uploaded' | 'restored', size: number, signal: AbortSignal) {
+    const latest = readSession();
+    if (signal.aborted) return;
+    if (!sessionMatches(current.current, latest)) {
+      switchSession(latest);
+      return;
+    }
     setNotice(kind);
-    if (signal.aborted || !sessionMatches(current.current)) return;
     const key = kind === 'uploaded' ? 'uploadedAt' : 'restoredAt';
-    const next = { ...readSession(), size, [key]: Date.now() };
+    const next = { ...latest, size, [key]: Date.now() };
     accept(next);
     // The PUT or transaction has already committed. Do not ask the user to repeat it.
     try { saveSession(next); } catch { setError('summary'); }
@@ -300,10 +311,10 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
       className="folio-card min-w-0 space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] p-4 shadow-xs sm:p-5 md:col-span-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={titleId} className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+        <h2 id={titleId} className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
           <Cloud aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
           {t('sync.onedrive.title')}
-        </h3>
+        </h2>
         <OneDriveBadge status={status} />
       </div>
       <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{t('sync.onedrive.description')}</p>
@@ -447,7 +458,7 @@ function OneDriveControls(props: OneDriveControlsProps) {
           </div>
         </>
       ) : (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <button type="submit" disabled={busy || ready} className={ready ? oneDriveSecondary : oneDrivePrimary}>
             <Link2 aria-hidden="true" className="h-4 w-4 shrink-0" />
             {expired ? t('sync.onedrive.reconnect') : t('sync.onedrive.connect')}

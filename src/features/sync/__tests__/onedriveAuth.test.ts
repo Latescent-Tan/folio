@@ -3,8 +3,11 @@ import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultSlotConfigs, db, makePageKey } from '../../../db/database';
 import { ERROR_REASONS, type PdfDocumentRecord, type PdfPageAnnotationRecord, type StudyNote } from '../../../db/types';
+import { buildBackupPayload } from '../../../services/backup/backupService';
+import { collectParsedBundleFromDb } from '../../../services/sync/syncSerializer';
 import {
-  clearSession, createAuthorization, createPkce, needsRefresh, parseOneDriveCallback, pkceChallenge,
+  clearSession, createAuthorization, createPkce, launchOneDrive, needsRefresh, oneDriveRedirectUri,
+  parseOneDriveCallback, pkceChallenge,
   readSession, refreshSession, requestTokens, saveSession, sessionMatches, takeAuthorizationCode,
 } from '../onedriveAuth';
 import {
@@ -79,6 +82,43 @@ describe('OneDrive callback binding', () => {
     const auth = await createAuthorization(crypto.randomUUID(), redirectUri);
     auth.deadline = Date.now() - 1;
     expect(() => takeAuthorizationCode(auth, 'sample', true)).toThrow('expired');
+  });
+
+  it('uses the existing desktop bridge and accepts one matching same-page return only', async () => {
+    const channel = new EventTarget();
+    const openExternal = vi.fn(async () => {});
+    const location = { protocol: 'folio:', href: 'folio://app/index.html', hash: '' };
+    const replaceState = vi.fn();
+    vi.stubGlobal('window', Object.assign(channel, {
+      location, isSecureContext: true, history: { replaceState },
+      folioDesktop: { isElectron: true, openExternal },
+    }));
+    try {
+      const uri = oneDriveRedirectUri();
+      expect(uri).toMatch(/^http:\/\/localhost:\d+\/folio-onedrive$/);
+      const auth = await createAuthorization(crypto.randomUUID());
+      const receive = vi.fn();
+      const stop = await launchOneDrive(auth.url, null, receive);
+      expect(openExternal).toHaveBeenCalledWith(auth.url);
+      const reply = (state: string) => {
+        location.hash = '#state=' + state + '&code=example';
+        channel.dispatchEvent(new Event('hashchange'));
+      };
+      reply('unexpected');
+      expect(receive).not.toHaveBeenCalled();
+      reply(auth.state);
+      reply(auth.state);
+      expect(receive).toHaveBeenCalledTimes(1);
+      expect(receive).toHaveBeenCalledWith(uri + location.hash);
+      expect(replaceState).toHaveBeenCalledWith(null, '', location.href);
+      stop();
+      const cancel = await launchOneDrive(auth.url, null, receive);
+      cancel();
+      reply(auth.state);
+      expect(receive).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('accepts the registered URL and decodes the returned code exactly once', () => {
@@ -316,6 +356,8 @@ describe('OneDrive ZIP and IndexedDB', () => {
     const slot = { ...createDefaultSlotConfigs()[0], apiKey: marker };
     const settings = [
       { key: 'syncConfig', value: { googleDrive: { accessToken: marker }, webdav: { password: marker } } },
+      { key: 's3SyncConfig', value: { secretAccessKey: marker } },
+      { key: 'oneDriveSyncConfig', value: { refreshToken: marker } },
       { key: 'futureProvider', value: { refreshToken: marker } },
       { key: 'betaPenDiagnostics', value: true },
       { key: 'appTheme', value: 'dark' },
@@ -341,6 +383,21 @@ describe('OneDrive ZIP and IndexedDB', () => {
     expect((await db.notes.toArray())[0]).toMatchObject(note);
     expect(await db.slotConfigs.get(slot.slotId)).toEqual(slot);
     expect(await db.appSettings.bulkGet(settings.map(({ key }) => key))).toEqual(settings);
+  });
+
+  it('also keeps both S3 and OneDrive settings out of legacy JSON and shared offline ZIP data', async () => {
+    const marker = crypto.randomUUID();
+    await db.slotConfigs.put({ ...createDefaultSlotConfigs()[0], apiKey: marker });
+    await db.appSettings.bulkPut([
+      { key: 's3SyncConfig', value: { accessKeyId: marker, secretAccessKey: marker } },
+      { key: 'oneDriveSyncConfig', value: { accessToken: marker, refreshToken: marker } },
+      { key: 'syncConfig', value: { googleDrive: { clientSecret: marker } } },
+      { key: 'appLocale', value: 'fr' },
+    ]);
+    const legacy = await buildBackupPayload({ includeApiKeys: false, targetDb: db });
+    const offline = await collectParsedBundleFromDb({ includeOriginalFiles: true, sourceKind: 'zip_backup' });
+    expect(JSON.stringify([legacy, offline])).not.toContain(marker);
+    expect(offline.data.safeAppSettings).toEqual([{ key: 'appLocale', value: 'fr' }]);
   });
 
   it('excludes original files by default and keeps available local originals on merge', async () => {
