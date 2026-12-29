@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { relative, sep } from 'node:path';
 import electron from 'electron';
 import { createServer } from 'vite';
 
@@ -10,7 +11,9 @@ const server = await createServer({
     host: '127.0.0.1',
     open: false,
     // Packaging and main-process edits should not reload a live document.
-    watch: { ignored: ['**/dist-electron/**', '**/electron/**'] },
+    watch: {
+      ignored: file => ['electron', 'dist-electron'].includes(relative(process.cwd(), file).split(sep, 1)[0]),
+    },
   },
 });
 try {
