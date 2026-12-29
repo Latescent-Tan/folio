@@ -1,9 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { NetRequest, netRequest } from './network';
+import type { FolioDesktopAPI } from '../src/types/folioDesktop';
 
 if (process.isMainFrame) {
-  contextBridge.exposeInMainWorld('folio', {
-    netRequest: (request: NetRequest): ReturnType<typeof netRequest> =>
-      ipcRenderer.invoke('folio:net-request', { url: request?.url }),
-  });
+  const desktop: FolioDesktopAPI = {
+    isElectron: true,
+    platform: process.platform,
+    openExternal: url => ipcRenderer.invoke('folio:open-external', url),
+    netRequest: options => ipcRenderer.invoke('folio:net-request', options),
+  };
+  contextBridge.exposeInMainWorld('folioDesktop', desktop);
 }

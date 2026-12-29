@@ -11,10 +11,17 @@ on:
         options:
           - macos-15
           - macos-15-intel
+          - macos-26-intel
           - macos-latest
   pull_request:
     paths:
       - 'electron/**'
+      - 'build/icon.icns'
+      - 'src/types/folioDesktop.d.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'vite.config.ts'
       - '.github/workflows/build-macos.yml'
   push:
     tags: ['v*']
@@ -24,7 +31,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    # PRs can build and inspect both architectures on Intel without launching either app.
+    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'macos-26-intel') || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -54,9 +62,9 @@ jobs:
             local target="$1"
             hdiutil detach "$target" || hdiutil detach -force "$target"
           }
-          version=$(node -p "require('./electron/app/package.json').version")
+          version=$(node -p "require('./package.json').version")
           for arch in arm64 x64; do
-            image="dist-electron/Folio-v${version}-mac-${arch}.dmg"
+            image="dist-electron/Folio-v${version}-macos-${arch}.dmg"
             hdiutil verify "$image"
             mount=$(mktemp -d)
             hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
@@ -64,6 +72,7 @@ jobs:
             contents="$mount/Folio.app/Contents"
             test -s "$contents/Resources/app.asar"
             test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = com.latescent.folio
+            test "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" = "$version"
             lipo "$contents/MacOS/Folio" -verify_arch "${arch/x64/x86_64}"
             codesign --verify --deep --strict "$mount/Folio.app"
             detach_dmg "$mount"

@@ -6,6 +6,7 @@ import {
   net,
   protocol,
   shell,
+  type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from 'electron';
 import { join, resolve } from 'node:path';
@@ -36,9 +37,26 @@ function isEntry(url: string) {
   return url.split('#', 1)[0] === entry;
 }
 
-function openExternal(raw: string) {
+function assertTrustedSender(event: IpcMainInvokeEvent) {
+  const frame = event.senderFrame;
+  if (!frame || event.sender !== mainWindow?.webContents ||
+      frame !== event.sender.mainFrame || !isEntry(frame.url)) {
+    throw new Error('ERR_SENDER');
+  }
+}
+
+async function openExternal(url: URL) {
+  try {
+    await shell.openExternal(url.href);
+  } catch {
+    // The OS error can include a private URL.
+    throw new Error('ERR_OPEN_EXTERNAL');
+  }
+}
+
+function handleLink(raw: string) {
   const url = webUrl(raw);
-  if (url) void shell.openExternal(url.href).catch(() => console.warn('ERR_OPEN_EXTERNAL'));
+  if (url) void openExternal(url).catch(() => console.warn('ERR_OPEN_EXTERNAL'));
 }
 
 function installMacMenu() {
@@ -106,6 +124,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     center: true,
+    autoHideMenuBar: true,
     // Retain the native macOS traffic lights without overlaying the Web UI.
     titleBarStyle: 'default',
     webPreferences: {
@@ -113,19 +132,28 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged,
     },
   });
   mainWindow = win;
   win.on('closed', () => { if (mainWindow === win) mainWindow = null; });
   win.on('page-title-updated', event => event.preventDefault());
+  if (!app.isPackaged) {
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'F12' && !input.isAutoRepeat) {
+        event.preventDefault();
+        win.webContents.toggleDevTools();
+      }
+    });
+  }
   win.webContents.setWindowOpenHandler(({ url }) => {
-    openExternal(url);
+    handleLink(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', event => {
     if (isEntry(event.url)) return;
     event.preventDefault();
-    openExternal(event.url);
+    handleLink(event.url);
   });
   win.webContents.on('will-redirect', event => {
     if (event.isMainFrame && !isEntry(event.url)) event.preventDefault();
@@ -140,25 +168,40 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
-  if (!devUrl) {
-    protocol.handle(APP_SCHEME, createAppProtocolHandler(distDir, url => net.fetch(url)));
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
   }
-  installMacMenu();
-  ipcMain.handle('folio:net-request', (event, request: unknown) => {
-    const frame = event.senderFrame;
-    if (!frame || event.sender !== mainWindow?.webContents ||
-        frame !== event.sender.mainFrame || !isEntry(frame.url)) {
-      return { error: 'ERR_SENDER' };
-    }
-    return netRequest(request);
-  });
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.whenReady().then(() => {
+    if (!devUrl) {
+      protocol.handle(APP_SCHEME, createAppProtocolHandler(distDir, url => net.fetch(url)));
+    }
+    installMacMenu();
+    ipcMain.handle('folio:net-request', async (event, request: unknown) => {
+      assertTrustedSender(event);
+      return netRequest(request);
+    });
+    ipcMain.handle('folio:open-external', async (event, raw: unknown) => {
+      assertTrustedSender(event);
+      const url = webUrl(raw);
+      if (!url) throw new Error('ERR_URL');
+      return openExternal(url);
+    });
+    createWindow();
+    app.on('second-instance', showMainWindow);
+    app.on('activate', showMainWindow);
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
