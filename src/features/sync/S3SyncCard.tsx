@@ -30,6 +30,7 @@ import {
   normalizeS3Endpoint,
   normalizeS3Prefix,
   s3GetObject,
+  s3HeadBucket,
   s3HeadObject,
   s3PutObject,
   type KnownS3ErrorCode,
@@ -99,7 +100,7 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
     bucket: raw.bucket.trim(),
     accessKeyId: raw.accessKeyId.trim(),
     secretAccessKey: raw.secretAccessKey.trim(),
-    prefix: raw.prefix.trim() ? normalizeS3Prefix(raw.prefix) : 'folio/',
+    prefix: normalizeS3Prefix(raw.prefix),
   });
 
   const persistConfig = async (next: S3SyncConfig, silent = false) => {
@@ -144,6 +145,9 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
     if (code && (KNOWN_S3_ERROR_CODES as readonly string[]).includes(code)) {
       return t(ERROR_CODE_KEYS[code as KnownS3ErrorCode]);
     }
+    if (!code && res.status === 403) {
+      return t('sync.s3.err.AccessDenied');
+    }
     return t('sync.s3.err.generic', {
       status: res.status || 'ERR',
       code: code ? ` · ${code}` : '',
@@ -166,21 +170,41 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
     }
 
     setBusyMsg(t('sync.s3.busyTest'));
-    const res = await s3HeadObject(cleaned, S3_BACKUP_OBJECT_KEY);
-    setBusyMsg('');
-    if (res.ok) {
-      setNotice(t('sync.s3.testOkExists', { key: objectKeyLabel(cleaned) }));
-      return;
-    }
-    if (res.status === 404 && (!res.errorCode || res.errorCode === 'NoSuchKey' || res.errorCode === 'NotFound')) {
-      setNotice(t('sync.s3.testOkReady'));
-      return;
-    }
-    if (res.isCorsBlocked) {
+    const bucketRes = await s3HeadBucket(cleaned);
+    if (bucketRes.isCorsBlocked) {
+      setBusyMsg('');
       setShowCorsHelp(true);
       return;
     }
-    setErrorMsg(formatS3Error(res));
+    if (bucketRes.status === 404) {
+      setBusyMsg('');
+      setErrorMsg(t('sync.s3.err.NoSuchBucket'));
+      return;
+    }
+    if (!bucketRes.ok && bucketRes.status !== 403) {
+      setBusyMsg('');
+      setErrorMsg(formatS3Error(bucketRes));
+      return;
+    }
+
+    const objRes = await s3HeadObject(cleaned, S3_BACKUP_OBJECT_KEY);
+    setBusyMsg('');
+    if (objRes.ok) {
+      setNotice(t('sync.s3.testOkExists', { key: objectKeyLabel(cleaned) }));
+      return;
+    }
+    if (
+      objRes.status === 404 &&
+      (!objRes.errorCode || objRes.errorCode === 'NoSuchKey' || objRes.errorCode === 'NotFound')
+    ) {
+      setNotice(t('sync.s3.testOkReady'));
+      return;
+    }
+    if (objRes.isCorsBlocked) {
+      setShowCorsHelp(true);
+      return;
+    }
+    setErrorMsg(formatS3Error(objRes));
   };
 
   const handleUploadBackup = async () => {
@@ -262,8 +286,13 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
   };
 
   const handleDisconnect = async () => {
-    const reset = createDefaultS3SyncConfig();
-    setConfig(reset);
+    setConfig((prev) => ({
+      ...prev,
+      accessKeyId: '',
+      secretAccessKey: '',
+      lastSyncAt: undefined,
+      lastSyncSummary: undefined,
+    }));
     await db.appSettings.delete(S3_CONFIG_SETTING_KEY);
     setErrorMsg('');
     setShowCorsHelp(false);

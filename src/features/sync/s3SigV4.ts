@@ -120,10 +120,36 @@ export function encodeCanonicalUriPath(pathname: string): string {
   return `${leadingSlash ? '/' : ''}${segments.join('/')}${trailingSlash ? '/' : ''}`;
 }
 
+function isIpLiteral(hostname: string): boolean {
+  const bare = hostname.replace(/^\[|\]$/g, '');
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(bare) || bare.includes(':');
+}
+
+/**
+ * 幂等规范化 CanonicalURI 路径：逐段安全 decodeURIComponent 后再按 RFC 3986 编码，
+ * 保证 ! ' ( ) *、空格与 UTF-8 字符始终符合 AWS SigV4 规范且不会双重编码。
+ */
+export function canonicalizeUriPath(pathname: string): string {
+  if (!pathname || pathname === '/') return '/';
+  const leadingSlash = pathname.startsWith('/');
+  const trailingSlash = pathname.endsWith('/') && pathname.length > 1;
+  const segments = pathname
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => {
+      try {
+        return encodeRfc3986(decodeURIComponent(seg));
+      } catch {
+        return encodeRfc3986(seg);
+      }
+    });
+  return `${leadingSlash ? '/' : ''}${segments.join('/')}${trailingSlash ? '/' : ''}`;
+}
+
 /**
  * 根据 forcePathStyle 构造 S3 对象完整 URL：
- * - forcePathStyle = true : https://endpoint/bucket/prefix/objectKey
- * - forcePathStyle = false: https://bucket.endpointHost/prefix/objectKey
+ * - forcePathStyle = true 或 endpoint 为 IP 字面量: https://endpoint/bucket/prefix/objectKey
+ * - forcePathStyle = false: https://bucket.endpointHost/prefix/objectKey（若 host 已以 bucket. 开头则不重复拼接）
  */
 export function buildS3ObjectUrl(params: {
   endpoint: string;
@@ -146,15 +172,27 @@ export function buildS3ObjectUrl(params: {
   const prefix = normalizeS3Prefix(params.prefix ?? '');
   const objectKey = (params.objectKey ?? '').trim().replace(/^\/+/, '');
   const relativeKey = `${prefix}${objectKey}`;
+  const usePathStyle = params.forcePathStyle || isIpLiteral(parsed.hostname);
 
-  if (params.forcePathStyle) {
-    const joined = [basePath, bucket, relativeKey]
-      .map((s) => s.replace(/^\/+|\/+$/g, ''))
-      .filter(Boolean)
-      .join('/');
-    parsed.pathname = encodeCanonicalUriPath(`/${joined}`);
+  if (usePathStyle) {
+    if (!relativeKey) {
+      const joined = [basePath, bucket]
+        .map((s) => s.replace(/^\/+|\/+$/g, ''))
+        .filter(Boolean)
+        .join('/');
+      parsed.pathname = encodeCanonicalUriPath(`/${joined}`);
+    } else {
+      const joined = [basePath, bucket, relativeKey]
+        .map((s) => s.replace(/^\/+|\/+$/g, ''))
+        .filter(Boolean)
+        .join('/');
+      parsed.pathname = encodeCanonicalUriPath(`/${joined}`);
+    }
   } else {
-    parsed.hostname = `${bucket}.${parsed.hostname}`;
+    const bucketHostPrefix = `${bucket.toLowerCase()}.`;
+    if (!parsed.hostname.toLowerCase().startsWith(bucketHostPrefix)) {
+      parsed.hostname = `${bucket}.${parsed.hostname}`;
+    }
     const joined = [basePath, relativeKey]
       .map((s) => s.replace(/^\/+|\/+$/g, ''))
       .filter(Boolean)
@@ -301,7 +339,7 @@ export async function signS3Request(params: {
     .join('');
   const signedHeaders = sortedNames.join(';');
 
-  const canonicalUri = params.url.pathname || '/';
+  const canonicalUri = canonicalizeUriPath(params.url.pathname || '/');
   const canonicalQuery = buildCanonicalQueryString(params.url);
 
   const canonicalRequest = [
@@ -435,15 +473,26 @@ async function executeS3Transport(params: {
         body: params.body,
         timeoutMs,
       });
+      const respHeaders: Record<string, string> = {};
+      for (const [key, value] of Object.entries(resp.headers ?? {})) {
+        respHeaders[key.toLowerCase()] = value;
+      }
+      let errorBytes: Uint8Array | undefined;
+      if (!resp.ok && resp.body) {
+        if (resp.body instanceof ArrayBuffer) {
+          errorBytes = new Uint8Array(resp.body);
+        } else if (ArrayBuffer.isView(resp.body)) {
+          const view = resp.body as ArrayBufferView;
+          errorBytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+        }
+      }
       const text =
-        !resp.ok && resp.body && resp.body.byteLength > 0
-          ? new TextDecoder().decode(resp.body)
-          : '';
+        errorBytes && errorBytes.byteLength > 0 ? new TextDecoder().decode(errorBytes) : '';
       const parsedErr = !resp.ok ? parseS3XmlError(text) : null;
       return {
         ok: resp.ok,
         status: resp.status,
-        headers: resp.headers ?? {},
+        headers: respHeaders,
         data: resp.ok ? resp.body : undefined,
         errorCode: parsedErr?.code,
         errorMessage: parsedErr?.message || resp.statusText,
@@ -500,6 +549,31 @@ async function executeS3Transport(params: {
       rawError: errMsg,
     };
   }
+}
+
+export async function s3HeadBucket(
+  config: S3SyncConfig,
+): Promise<S3TransportResult<ArrayBuffer>> {
+  const url = buildS3ObjectUrl({
+    endpoint: config.endpoint,
+    bucket: config.bucket,
+    prefix: '',
+    objectKey: '',
+    forcePathStyle: config.forcePathStyle,
+  });
+  const signed = await signS3Request({
+    method: 'HEAD',
+    url,
+    region: config.region,
+    accessKeyId: config.accessKeyId,
+    secretAccessKey: config.secretAccessKey,
+  });
+  return executeS3Transport({
+    url: signed.url,
+    method: 'HEAD',
+    headers: signed.headers,
+    timeoutMs: 20_000,
+  });
 }
 
 export async function s3HeadObject(

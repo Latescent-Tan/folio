@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StudyWorkbenchDB } from '../../../db/database';
+import { buildBackupPayload } from '../../../services/backup/backupService';
 import { collectParsedBundleFromDb } from '../../../services/sync/syncSerializer';
 import { LOCAL_ONLY_SETTING_KEYS } from '../../../services/sync/types';
 import {
@@ -11,12 +12,14 @@ import {
   S3_CONFIG_SETTING_KEY,
   S3_PRESETS,
   buildS3ObjectUrl,
+  canonicalizeUriPath,
   createDefaultS3SyncConfig,
   formatAmzDate,
   normalizeS3Endpoint,
   normalizeS3Prefix,
   parseS3XmlError,
   s3GetObject,
+  s3HeadBucket,
   s3HeadObject,
   s3PutObject,
   signS3Request,
@@ -73,6 +76,48 @@ describe('S3 URL 拼接与预设配置', () => {
     expect(S3_PRESETS.find((p) => p.id === 'cloudflare_r2')?.region).toBe('auto');
     expect(S3_PRESETS.find((p) => p.id === 'aliyun_oss')?.forcePathStyle).toBe(false);
     expect(S3_PRESETS.find((p) => p.id === 'tencent_cos')?.forcePathStyle).toBe(false);
+  });
+
+  it('IPv4 字面量强制回退 path-style，且避免虚拟主机模式重复拼接 bucket 前缀', () => {
+    const ipUrl = buildS3ObjectUrl({
+      endpoint: 'http://192.168.1.10:9000',
+      bucket: 'my-bucket',
+      prefix: 'folio/',
+      objectKey: S3_BACKUP_OBJECT_KEY,
+      forcePathStyle: false,
+    });
+    expect(ipUrl.toString()).toBe(
+      'http://192.168.1.10:9000/my-bucket/folio/folio-backup-latest.zip',
+    );
+
+    const dedupHostUrl = buildS3ObjectUrl({
+      endpoint: 'https://my-bucket.oss-cn-hangzhou.aliyuncs.com/',
+      bucket: 'my-bucket',
+      prefix: 'folio/',
+      objectKey: S3_BACKUP_OBJECT_KEY,
+      forcePathStyle: false,
+    });
+    expect(dedupHostUrl.toString()).toBe(
+      'https://my-bucket.oss-cn-hangzhou.aliyuncs.com/folio/folio-backup-latest.zip',
+    );
+
+    const pathRoot = buildS3ObjectUrl({
+      endpoint: 'https://minio.example.com:9000',
+      bucket: 'my-bucket',
+      prefix: '',
+      objectKey: '',
+      forcePathStyle: true,
+    });
+    expect(pathRoot.toString()).toBe('https://minio.example.com:9000/my-bucket');
+
+    const vhostRoot = buildS3ObjectUrl({
+      endpoint: 'https://oss-cn-hangzhou.aliyuncs.com',
+      bucket: 'my-bucket',
+      prefix: '',
+      objectKey: '',
+      forcePathStyle: false,
+    });
+    expect(vhostRoot.toString()).toBe('https://my-bucket.oss-cn-hangzhou.aliyuncs.com/');
   });
 });
 
@@ -150,6 +195,47 @@ describe('AWS Signature V4 确定性签名', () => {
     );
     expect(signed.headers['Content-Type']).toBe('application/zip');
   });
+
+  it('精确匹配 AWS SigV4 官方参考签名向量', async () => {
+    const signed = await signS3Request({
+      method: 'GET',
+      url: new URL('https://examplebucket.s3.amazonaws.com/test.txt'),
+      region: 'us-east-1',
+      accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+      secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      date: new Date('2013-05-24T00:00:00.000Z'),
+    });
+    expect(signed.signature).toBe(
+      'df548e2ce037944d03f3e68682813b093763996d597cf890ca3d9037fd231eb4',
+    );
+  });
+
+  it('CanonicalURI 对 ! \' ( ) * 与空格做幂等 RFC 3986 编码', async () => {
+    expect(canonicalizeUriPath("/folio/my note!(1)*'.zip")).toBe(
+      '/folio/my%20note%21%281%29%2A%27.zip',
+    );
+    expect(canonicalizeUriPath('/folio/my%20note%21%281%29%2A%27.zip')).toBe(
+      '/folio/my%20note%21%281%29%2A%27.zip',
+    );
+    const url = buildS3ObjectUrl({
+      endpoint: 'https://s3.us-east-1.amazonaws.com',
+      bucket: 'folio-test',
+      prefix: "a b!(1)*'",
+      objectKey: 'test file.zip',
+      forcePathStyle: false,
+    });
+    const signed = await signS3Request({
+      method: 'GET',
+      url,
+      region: 'us-east-1',
+      accessKeyId: 'AKIAEXAMPLE',
+      secretAccessKey: 'SECRETEXAMPLE',
+      date: new Date('2026-01-02T03:04:05.000Z'),
+    });
+    expect(signed.canonicalRequest).toContain(
+      '\n/a%20b%21%281%29%2A%27/test%20file.zip\n',
+    );
+  });
 });
 
 describe('S3 XML 错误解析与双端网络层', () => {
@@ -194,6 +280,8 @@ describe('S3 XML 错误解析与双端网络层', () => {
       accessKeyId: 'AK',
       secretAccessKey: 'SK',
     };
+    const headBucketRes = await s3HeadBucket(cfg);
+    expect(headBucketRes.ok).toBe(true);
     const headRes = await s3HeadObject(cfg);
     expect(headRes.ok).toBe(true);
     const putRes = await s3PutObject(cfg, new Blob(['abc'], { type: 'application/zip' }));
@@ -201,7 +289,14 @@ describe('S3 XML 错误解析与双端网络层', () => {
     const getRes = await s3GetObject(cfg);
     expect(getRes.ok).toBe(true);
 
-    expect(netRequest).toHaveBeenCalledTimes(3);
+    expect(netRequest).toHaveBeenCalledTimes(4);
+    expect(netRequest).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        method: 'HEAD',
+        url: 'https://my-bucket.oss-cn-hangzhou.aliyuncs.com/',
+      }),
+    );
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -245,6 +340,16 @@ describe('安全与包体积红线校验', () => {
     expect(keys).not.toContain('oneDriveSyncConfig');
     expect(keys).not.toContain('syncConfig');
     expect(keys).toContain('uiTheme');
+
+    const v1Payload = await buildBackupPayload({
+      includeApiKeys: false,
+      targetDb: testDb,
+    });
+    const v1Keys = (v1Payload.data.appSettings ?? []).map((s) => s.key);
+    expect(v1Keys).not.toContain(S3_CONFIG_SETTING_KEY);
+    expect(v1Keys).not.toContain('oneDriveSyncConfig');
+    expect(v1Keys).not.toContain('syncConfig');
+    expect(v1Keys).toContain('uiTheme');
     await testDb.delete();
   });
 
