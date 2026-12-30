@@ -8,7 +8,6 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Puzzle,
   Save,
   ShieldCheck,
   Wifi,
@@ -16,7 +15,6 @@ import {
 import { db } from '../../db/database';
 import type { SyncLocalConfig, SyncProviderId } from '../../db/types';
 import {
-  PLANNED_SYNC_EXTENSIONS,
   SYNC_PROVIDERS,
   SYNC_PROVIDER_LIST,
 } from '../../services/sync/syncRegistry';
@@ -89,22 +87,6 @@ const PROVIDER_I18N_KEYS: Record<
   webdav: {
     name: 'sync.provider.webdav.name',
     desc: 'sync.provider.webdav.desc',
-  },
-};
-
-const EXT_I18N_KEYS: Record<
-  string,
-  { name: TranslationKey; desc: TranslationKey; hint: TranslationKey }
-> = {
-  onedrive: {
-    name: 'sync.ext.onedrive.name',
-    desc: 'sync.ext.onedrive.desc',
-    hint: 'sync.ext.onedrive.hint',
-  },
-  s3_compatible: {
-    name: 'sync.ext.s3_compatible.name',
-    desc: 'sync.ext.s3_compatible.desc',
-    hint: 'sync.ext.s3_compatible.hint',
   },
 };
 
@@ -747,37 +729,7 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
 
       <S3SyncCard onDataChanged={onDataChanged} />
 
-      {/* 可插拔扩展位说明卡片 */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {PLANNED_SYNC_EXTENSIONS.map((ext) => {
-          if (ext.id === 'onedrive') return <OneDriveCard key={ext.id} onDataChanged={onDataChanged} />;
-          const extKeys = EXT_I18N_KEYS[ext.id];
-          return (
-            <div
-              key={ext.id}
-              className="rounded-2xl border border-dashed border-[var(--divider)] bg-[var(--surface-hover)] p-4 text-xs"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="inline-flex min-w-0 items-start gap-1.5 font-semibold leading-snug text-[var(--text-primary)]">
-                  <Puzzle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
-                  <span className="min-w-0 break-words">
-                    {extKeys ? t(extKeys.name) : ext.name}
-                  </span>
-                </span>
-                <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-container)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] ring-1 ring-[var(--divider)]">
-                  {t('sync.ext.stage')}
-                </span>
-              </div>
-              <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
-                {extKeys ? t(extKeys.desc) : ext.description}
-              </p>
-              <p className="mt-1.5 font-mono text-[10px] text-[var(--text-tertiary)]">
-                {extKeys ? t(extKeys.hint) : ext.authHint}
-              </p>
-            </div>
-          );
-        })}
-      </div>
+      <OneDriveCard onDataChanged={onDataChanged} />
 
       {/* 二次确认弹窗 */}
       {pendingAction && (

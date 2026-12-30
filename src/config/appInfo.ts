@@ -29,7 +29,7 @@ const rawVersionName =
 const rawVersionCode =
   typeof __APP_VERSION_CODE__ !== 'undefined' ? __APP_VERSION_CODE__ : 10;
 const rawPkgVersion =
-  typeof __PKG_VERSION__ !== 'undefined' ? __PKG_VERSION__ : '1.0.0';
+  typeof __PKG_VERSION__ !== 'undefined' ? __PKG_VERSION__ : '1.1.0';
 const rawMinSdk =
   typeof __ANDROID_MIN_SDK__ !== 'undefined' ? __ANDROID_MIN_SDK__ : 23;
 
