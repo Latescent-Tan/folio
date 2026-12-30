@@ -35,3 +35,18 @@ android/local.properties
 android/.gradle/
 android/app/build/
 android/build/
+
+# 桌面端安装包与更新元数据（严禁提交到 Git！）
+*.exe
+*.dmg
+*.blockmap
+
+# 临时备份与缓存文件
+*.bak
+*.tmp
+
+# Python 与宣传片临时目录
+__pycache__/
+*.pyc
+.venv/
+promo/
