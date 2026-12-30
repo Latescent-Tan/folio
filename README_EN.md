@@ -51,17 +51,27 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="./docs/screenshots/mobile-dark.png" alt="Mobile dark mode: Problem Solver and KaTeX math rendering" width="280" /><br />
+      <img src="./docs/screenshots/mobile-dark.png" alt="Mobile dark mode: Problem Solver and KaTeX math rendering" width="240" /><br />
       <sub><b>Dark Mode</b> · Problem Solver & KaTeX Rendering</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./docs/screenshots/mobile-light.png" alt="Mobile light mode: Document Studio Center and unified Hero" width="280" /><br />
+      <img src="./docs/screenshots/mobile-light.png" alt="Mobile light mode: Document Studio Center and unified Hero" width="240" /><br />
       <sub><b>Light Mode</b> · Document Studio & Unified Hero</sub>
     </td>
   </tr>
 </table>
 
-### Tablet Landscape Workspace & Vector Ink Palette
+<p align="center">
+  <img src="./docs/screenshots/mobile-liquid-glass.png" alt="Mobile Liquid Glass settings and 6-slot refractive bottom dock" width="280" /><br />
+  <sub><b>Liquid Glass</b> · Live lens preview, opacity/blur sliders, 5-language switcher & 6-slot bottom dock</sub>
+</p>
+
+### Desktop Widescreen / Tablet Landscape Workspace & Vector Ink Palette
+
+<p align="center">
+  <img src="./docs/screenshots/desktop-pdf-studio.png" alt="Desktop widescreen light mode: PDF Document Studio with built-in sample handout" width="760" /><br />
+  <sub><b>Desktop Widescreen PDF Studio (Light)</b> · Auto-collapsed rail, full annotation toolbar & built-in sample handout (captured in 1280×800 browser viewport)</sub>
+</p>
 
 <p align="center">
   <img src="./docs/screenshots/tablet-landscape.png" alt="Tablet landscape dual-column workspace with expanded sidebar" width="760" /><br />
@@ -80,8 +90,8 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
       <sub><b>API Settings (Light)</b> · 4 Slots & 7 Presets (Demo Placeholders)</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./docs/screenshots/cloud-sync.png" alt="Dark mode: BYOS cloud sync settings (sanitized demo)" width="400" /><br />
-      <sub><b>Cloud Sync (Dark)</b> · Google Drive & WebDAV (Demo Placeholders)</sub>
+      <img src="./docs/screenshots/cloud-sync.png" alt="Dark mode: S3-compatible object storage and Microsoft OneDrive PKCE cloud sync settings" width="400" /><br />
+      <sub><b>Cloud Sync (Dark)</b> · S3-Compatible Presets & Microsoft OneDrive PKCE (Empty Placeholders)</sub>
     </td>
   </tr>
 </table>
@@ -259,8 +269,8 @@ Implements lightweight **AWS Signature V4** signing in pure TypeScript + Web Cry
 </details>
 
 <p align="center">
-  <img src="./docs/screenshots/cloud-sync.png" alt="Folio cloud sync UI with sanitized demo placeholders" width="740" /><br />
-  <sub>Cloud Sync UI (earlier dual-adapter screenshot; OneDrive & S3 cards are now live under More → Cloud Sync — updated screenshot coming soon)</sub>
+  <img src="./docs/screenshots/cloud-sync.png" alt="Folio cloud sync UI showing S3-compatible presets and Microsoft OneDrive PKCE card" width="740" /><br />
+  <sub>Cloud Sync UI (S3-compatible object storage presets and Microsoft OneDrive PKCE card in empty placeholder state — zero real credentials)</sub>
 </p>
 
 - **Payload & Large-File Control**: Sync covers mistakes, notes, vector annotations, notebooks, voice transcripts, overview cards, and insights — **strictly excluding API keys, passwords, and tokens**. The **Sync original document files** toggle is **OFF by default** (warns above 50 MB). Opening a synced document whose original PDF/Office binary is absent shows a friendly placeholder with a one-click **re-link local original file** button.
