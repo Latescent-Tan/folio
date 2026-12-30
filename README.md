@@ -8,18 +8,24 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.1.0-0B57D0?style=flat-square" alt="Version: v1.1.0" />
-  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | macOS" />
+  <img src="https://img.shields.io/badge/Version-v1.2.0-0B57D0?style=flat-square" alt="Version: v1.2.0" />
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20Windows%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | Windows | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
-> **支持平台** · Web、iPhone 和 iPad 的 Safari / 主屏幕网页应用（PWA）、Android（Capacitor 7 + OkHttp 4，兼容 Android System WebView 70+）、macOS（Electron `.dmg`）
+> **核心特性** · **本地优先**（IndexedDB） · **MIT 开源免费** · **BYOK / BYOS**（自带密钥与存储，无强制中心服务器） · 兼容 **Android System WebView 70+** · 五语国际化（`zh-CN` / `zh-TW` / `en` / `fr` / `ru`）
 
-### 多端下载与使用方式（v1.1.0）
+### 多端下载与支持矩阵（v1.2.0）
 
-- **Android**：前往 [GitHub Releases](https://github.com/Latescent-Tan/folio/releases) 下载同签名升级包 `Folio-v1.1.0-android.apk`。
-- **macOS**：前往 [GitHub Releases](https://github.com/Latescent-Tan/folio/releases) 下载 `.dmg` 安装包（基于 Electron，独立运行与本地数据持久化），拖入 `Applications`（应用程序）即可使用。
-- **Web / iPhone / iPad（PWA）**：访问在线版 [https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/)，在 Safari 中点击「分享 → 添加到主屏幕」即可离线使用。
+- **全平台安装包入口**：[GitHub Releases（latest）](https://github.com/Latescent-Tan/folio/releases/latest)
+- **Web / PWA 在线入口**：[https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/)
+
+| 平台 | 分发形态与产物命名 | 架构 / 兼容说明 |
+| :--- | :--- | :--- |
+| **Android** | `Folio-v1.2.0-android.apk` | Capacitor 7 + OkHttp 4，兼容 WebView 70+，支持沿用同签名覆盖升级 |
+| **Windows 桌面端** | `Folio-v1.2.0-windows-x64-setup.exe` | Electron x64 NSIS 安装向导（可选安装目录、创建桌面快捷方式） |
+| **macOS 桌面端** | `Folio-v1.2.0-macos-arm64.dmg`（Apple Silicon）<br />`Folio-v1.2.0-macos-x64.dmg`（Intel） | Electron 临时签名（ad hoc），未公证；[首次打开说明](./electron/First-launch.md) |
+| **Web / PWA（含 iPhone & iPad）** | 在线访问或「添加到主屏幕」 | 浏览器直接使用，支持离线缓存与按需下载文档组件 |
 
 ### 在 iPhone 和 iPad 上[打开 Folio](https://latescent-tan.github.io/folio/)
 
@@ -111,9 +117,11 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 - 无 API Key 时提供离线演示数据，方便快速体验。
 
 ### 5. 可插拔云同步（BYOS）与离线 `.zip` 备份
-- 抽离统一的 `SyncProvider` 插件接口，首批内置：
+- 目前内置 **4 种正式云同步接入方式**，均与离线备份格式互通：
   - **Google Drive**（官方 API，OAuth 2.0 PKCE 流程，仅申请最小 `drive.file` 权限）
   - **通用 WebDAV**（适配坚果云、群晖/绿联 NAS、Nextcloud 等）
+  - **Microsoft OneDrive**（OAuth 2.0 PKCE，零 `client_secret`，仅访问专属 AppFolder）
+  - **S3 兼容对象存储**（纯 TypeScript + Web Crypto SigV4，支持阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO / 自定义 S3）
 - 支持基于 `updatedAt` 与 `deletedAt` 软删除的智能合并，大体积原文档二进制默认不同步（可按需开启），缺少原文件时支持占位提示与原地重新关联。
 - 支持复用 `jszip` 的离线 `.zip` 全量备份与恢复，且覆盖恢复时**绝不清空本机 API Key 与网盘配置**。
 
@@ -121,13 +129,12 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 - **浅色 / 深色 / 跟随系统**三档主题，冷启动零白闪；深色模式下保护文档画布与速览图原始配色不反色。
 - **五国语言国际化**：简体中文（`zh-CN`）、繁體中文（`zh-TW`）、English（`en`）、Français（`fr`）、Русский（`ru`）。
 - **全站切页保活**：切换导航不丢草稿、生成进度与滚动位置。
-- **多形态自适应**：手机固定 6 格底栏、平板竖屏居中阅读流、平板横屏 / 桌面宽屏双栏工作区与丝滑可收起侧边栏；Android 原生 `WindowInsetsCompat` 实时适配手势导航与经典三按键导航。
+- **多形态自适应**：手机固定 6 格 Liquid Glass 底栏（支持调节不透明度与模糊强度）、平板竖屏居中阅读流、平板横屏 / 桌面宽屏双栏工作区与丝滑可收起侧边栏；Android 原生 `WindowInsetsCompat` 实时适配手势导航与经典三按键导航；持续保留 iPhone / iPad 视口适配与 PWA 离线缓存能力。
 - **老设备兼容**：构建目标兼容 `Chrome 70+` / `Android System WebView 70+`，内置 `pdfjs-dist` legacy 引擎、前置 polyfill 与 ES5 报错兜底面板。
-- **v1.1.0 更新亮点**：
-  - **macOS 桌面端支持（Electron）**：提供 `.dmg` 安装包，支持独立运行与本地数据持久化。
-  - **iPhone / iPad 适配**：优化 iOS / iPadOS 视口布局、安全区与触控交互。
-  - **离线阅读（PWA）**：支持网页端离线缓存与文档组件按需下载离线阅读。
-  - **液态玻璃底栏**：全新 Liquid Glass 风格底部导航栏，支持调节透明度与模糊强度。
+- **v1.2.0 里程碑亮点**：
+  - **Windows / macOS Electron 桌面端**：1280×800 默认宽屏窗口与单实例锁、外链交由系统浏览器打开、`folio://app/index.html` 只读协议与本地 IndexedDB 持久化；最小安全桥接（`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`，仅主框架暴露 `window.folioDesktop`）与主进程原生网络通道 `folio:net-request`（供 S3 直连与 OneDrive 小体积只读请求降级绕过 CORS）。
+  - **Microsoft OneDrive BYOS 云同步**：OAuth 2.0 + PKCE（S256）零 `client_secret`，仅申请 `Files.ReadWrite.AppFolder offline_access` 专属目录权限，支持令牌自动刷新、跨标签页刷新锁隔离、受限环境手动粘贴回调网址/授权码兜底及二次确认合并恢复。
+  - **S3 兼容对象存储 BYOS 云同步**：纯 TypeScript + Web Crypto API 实现轻量 AWS Signature V4（零 `@aws-sdk/client-s3` 依赖），内置五大服务商预设，桌面端自动走原生通道绕过 CORS，内置 XML 错误码友好映射与恢复二次确认。
 
 ---
 
@@ -176,7 +183,7 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 
 ### B. 云端同步接入指南（BYOS 可插拔网盘）
 
-进入路径：**更多 → 云端接入**。基于统一的 `SyncProvider` 插件接口，同步包固定为标准 `folio-sync-v2.zip`（与离线备份格式完全互通），目前内置两种正式适配器：
+进入路径：**更多 → 云端接入**。现已内置 **4 种正式同步方案**：WebDAV 与 Google Drive 使用 `folio-sync-v2.zip`，Microsoft OneDrive 与 S3 兼容对象存储使用 `folio-backup-latest.zip`，均共享同一套 ZIP 备份结构并与离线备份完全互通。
 
 <details>
 <summary><b>方案 1：通用 WebDAV（推荐国内用户 · 坚果云 / 群晖·绿联 NAS / Nextcloud）</b></summary>
@@ -192,7 +199,7 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 
 - 协议方法：底层统一走 `PROPFIND`（Depth 0）/ `MKCOL` / `PUT` / `GET`（HTTP Basic Auth），不硬编码任何私有网盘接口。
 - 填写完成后点击 **保存本地配置 → 测试连接**。
-- **跨域（CORS）提示**：在**桌面浏览器**直连 WebDAV 时可能被浏览器安全策略拦截，这是正常现象；安装 **Android APK** 后由 `NativeHttp` 原生通道直连即可畅通无阻（网页端可暂用同页的离线 `.zip` 备份中转）。
+- **跨域（CORS）提示**：在**网页端**直连 WebDAV 时可能被浏览器安全策略拦截，这是正常现象；安装 **Android APK** 后由 `NativeHttp` 原生通道直连即可畅通无阻（网页端可先使用同页的离线 `.zip` 备份或 S3 桌面原生直连方案）。
 
 </details>
 
@@ -214,40 +221,108 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 
 </details>
 
+<details>
+<summary><b>方案 3：Microsoft OneDrive（OAuth 2.0 PKCE · AppFolder 专属目录）</b></summary>
+
+采用纯客户端 OAuth 2.0 Authorization Code + **PKCE（S256）**，**无需填写 `client_secret`**。仅申请最小权限范围 `Files.ReadWrite.AppFolder offline_access`，同步文件固定保存在 OneDrive 应用专属目录（`Apps/Folio/folio-backup-latest.zip`），不会访问其他私人文件。
+
+**Microsoft Entra ID 配置步骤：**
+
+1. 登录 Microsoft Entra ID 管理中心，注册新的公共客户端应用（无需创建客户端密码 / Secret）。
+2. 在「身份验证」中添加平台 **单页应用（SPA）**，并将 Folio 界面中显示的**重定向 URI**原样填入：
+   - Web 端：当前访问地址（如 `https://latescent-tan.github.io/folio/`）。
+   - 桌面端 / 原生端：`http://localhost/folio-onedrive`（桌面安装版实际监听随机回环端口；Entra ID 对 `localhost` 匹配会忽略端口号）。
+3. 复制应用的 **应用程序（客户端）ID**，填入 Folio「更多 → 云端接入 → Microsoft OneDrive」卡片并点击 **连接 OneDrive**。
+4. 令牌临期会自动静音刷新，并支持跨标签页刷新锁隔离；若在受限 WebView 环境中未能自动跳回，可直接把浏览器地址栏中的**完整回调网址或授权码**粘贴到卡片内完成连接。恢复前会弹出二次确认，并在文档冲突时支持逐项选择保留本机或替换。
+
+</details>
+
+<details>
+<summary><b>方案 4：S3 兼容对象存储（纯 Web Crypto SigV4 · 零 <code>@aws-sdk/client-s3</code>）</b></summary>
+
+使用纯 TypeScript + Web Crypto API 实现轻量 **AWS Signature V4** 请求签名，不引入重型 `@aws-sdk/client-s3`。备份对象默认路径为 `{prefix}folio-backup-latest.zip`（默认前缀 `folio/`）。
+
+| 服务商预设 | Endpoint 示例 | 默认 Region | `forcePathStyle` |
+| :--- | :--- | :--- | :--- |
+| **阿里云 OSS** | `https://oss-cn-hangzhou.aliyuncs.com` | `oss-cn-hangzhou` | `false` |
+| **腾讯云 COS** | `https://cos.ap-guangzhou.myqcloud.com` | `ap-guangzhou` | `false` |
+| **Cloudflare R2** | `https://<account_id>.r2.cloudflarestorage.com` | `auto` | `false` |
+| **MinIO / 自建** | `https://minio.example.com:9000` | `us-east-1` | `true` |
+| **自定义 S3 / AWS** | `https://s3.us-east-1.amazonaws.com` | `us-east-1` | `false`（可手动切换） |
+
+- **Electron 桌面端**：检测到 `window.folioDesktop.netRequest` 时自动优先走主进程**原生网络直连**绕过 CORS；单包体积上限为 **64 MiB**（超限时建议关闭「上传时包含原文档文件」或改用离线 ZIP 迁移）。
+- **Web / Android 端 CORS 配置要点**：若直连被拦截，请在对象存储后台为目标存储桶添加 CORS 规则：
+  - 允许来源（AllowedOrigins）：当前访问来源（如 `https://latescent-tan.github.io`）
+  - 允许方法（AllowedMethods）：`GET`、`PUT`、`HEAD`
+  - 允许请求头（AllowedHeaders）：`Authorization`、`x-amz-*`、`Content-Type`
+
+</details>
+
 <p align="center">
   <img src="./docs/screenshots/cloud-sync.png" alt="Folio 云端同步配置界面（脱敏演示占位）" width="740" /><br />
-  <sub>云端同步配置界面（Google Drive 与通用 WebDAV 双适配器，图中为脱敏演示占位值）</sub>
+  <sub>云端同步配置界面（当前为早期双适配器界面截图，OneDrive 与 S3 卡片已合入「更多 → 云端接入」，待补充新版截图）</sub>
 </p>
 
 - **同步内容与体积保护**：默认同步错题、笔记、矢量批注、纸张笔记本、语音文字、速览图与洞察记录，**严格排除 API Key、网盘密码与授权令牌**。大体积原文档二进制（PDF/PPT/Word 等）的 **「同步原文档文件」开关默认关闭**（开启且超 50 MB 时给出温和提醒）；另一台设备打开未同步原文件的文档时，不会白屏，而是提供**「重新选择本地原文件关联」**按钮让原批注立刻归位。
-- **冲突保护与无网盘备选**：提供「智能合并上传 / 覆盖云端 / 智能合并拉取 / 覆盖本地」4 种操作（均带二次确认），基于 `updatedAt` 时间戳与 `deletedAt` 软删除标记防复活；**覆盖本地时绝不清空本机 API Key 与网盘配置**。无云盘用户可直接使用同页内置的 **离线 `.zip` 全量备份与恢复**。架构上另预留了 **OneDrive** 与 **S3 兼容存储（OSS / COS / R2）** 可插拔扩展位。
+- **冲突保护与无网盘备选**：提供「智能合并上传 / 覆盖云端 / 智能合并拉取 / 覆盖本地」等带二次确认的操作，基于 `updatedAt` 时间戳与 `deletedAt` 软删除标记防复活；**覆盖本地时绝不清空本机 API Key 与云端配置**。无云盘用户可直接使用同页内置的 **离线 `.zip` 全量备份与恢复**。
 
 ---
 
 ## 设计原则与隐私承诺
 
 - **本地优先（Local-First）**：所有错题、笔记、文档批注、语音转写文本与速览图默认保存在本机 IndexedDB（Dexie）。
-- **零硬编码凭证**：仓库与构建产物中不包含任何 API Key、OAuth 私钥或网盘密码；云同步与离线备份均默认严格排除所有敏感凭证。
+- **零硬编码凭证与全链路脱敏**：仓库与构建产物中不包含任何 API Key、OAuth 私钥、网盘密码或 S3 密钥。所有凭据仅保存在本机（API Key 存于 `slotConfigs`，WebDAV / Google Drive / S3 配置列于 `LOCAL_ONLY_SETTING_KEYS`，OneDrive 令牌独立存于 `localStorage` 的 `folio.onedrive.session.v1`）；导出默认离线 `.zip` / `.json` 备份及上传云同步包时会自动剔除全部敏感凭据，覆盖恢复也绝不清空本机凭据。
+- **离线可用保障**：授权过期、云端断网或同步失败时，不影响本地笔记与文档的离线阅读、编辑和手写批注。
 - **克制的工具边界**：
   - 保留用户真实手写笔迹，**不做笔记美化或强行转字体**。
-  - **不引入** `tldraw` 与上百 MB 的 LibreOffice WASM。
+  - **不引入** `tldraw`、上百 MB 的 LibreOffice WASM 与 `@aws-sdk/client-s3`。
   - 界面与逻辑保持简洁独立，仅采用宽松开源协议依赖。
 
 ---
 
 ## 版本路线图（Roadmap）
 
-- **v1.1.0（当前正式版）**：上线 macOS 桌面端（Electron `.dmg`）、iPhone / iPad 视口与安全区适配、PWA 离线阅读缓存以及液态玻璃（Liquid Glass）底栏与透明度/模糊强度调节
-- **v1.2.0（计划中）**：Windows 桌面端上线（基于 Electron 封装，产出 `.exe` 安装包，支持原生直连绕过 CORS 与宽屏体验）、BYOS 云同步扩展（正式接入 **Microsoft OneDrive** 与 **S3 兼容对象存储**：阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO），以及全平台启动自动检查更新（`version.json` 静态源优先 + GitHub Releases API 兜底）
+- **v1.1.0（已发布）**：上线 macOS 桌面端基础版（Electron `.dmg`）、iPhone / iPad 视口与安全区适配、PWA 离线阅读缓存以及液态玻璃（Liquid Glass）底栏与透明度/模糊强度调节
+- **v1.2.0（当前版本 · 即将收尾发布）**：Windows 桌面端上线（Electron x64 NSIS `.exe` 与主进程原生网络桥接 `folio:net-request`）、macOS 双架构（`arm64` / `x64`）`.dmg` 构建与校验、BYOS 云同步正式接入 **Microsoft OneDrive（PKCE AppFolder）** 与 **S3 兼容对象存储（纯 Web Crypto SigV4）**；*全平台启动自动检查更新（`version.json` 静态源优先 + GitHub Releases API 兜底）正在收尾接入中，尚未合入主分支*
 - **v1.3.0（计划中）**：手账与批注核心工具升级，新增胶带工具、便签工具、虚拟直尺、选择性橡皮擦 & 按类型清空，以及点阵/康奈尔/周计划/月计划矢量纸张模板
+
+---
+
+## 项目结构
+
+```text
+folio/
+├── .github/workflows/       # GitHub Pages 部署与 macOS DMG 构建工作流
+├── android/                 # Capacitor 7 Android 原生工程与 NativeHttp 插件
+├── build/                   # 桌面端图标（icon.ico / icon.icns）与 PWA / SW 构建脚本
+├── docs/screenshots/        # README 预览截图与动态演示
+├── electron/                # Electron 主进程、预加载脚本、安全网络桥接与桌面端单测
+└── src/
+    ├── config/              # 版本元信息注入与开源许可清单
+    ├── db/                  # Dexie (IndexedDB) 数据库与类型定义
+    ├── features/
+    │   ├── snap-solve/      # 拍题答疑
+    │   ├── pdf-studio/      # 多格式文档批注与空白纸张笔记本
+    │   ├── insights/        # 福至心灵跨笔记关联洞察
+    │   ├── voice-studio/    # 语音笔记与转写
+    │   ├── overview-card/   # 可编辑信息速览图
+    │   ├── vault/           # 错题与笔记库、离线 ZIP 备份
+    │   ├── sync/            # BYOS 云端接入（Google Drive / WebDAV / OneDrive / S3）
+    │   ├── settings/        # BYOK 多槽位 API 接入与余额保护
+    │   └── more/            # 外观、液态玻璃、语言与关于页
+    ├── i18n/                # 五语国际化词典与测试
+    ├── platform/            # 跨端网络传输、文件导出与旧 WebView 兼容
+    ├── services/            # 备份序列化、同步注册表与适配器
+    └── types/               # 共享类型契约（含 folioDesktop.d.ts）
+```
 
 ---
 
 ## 快速开始
 
 ### 环境要求
-- Node.js 18+（推荐 LTS）
-- `pnpm` 8+
+- Node.js 18+（桌面端建议与 macOS CI 一致，使用 Node.js 24）
+- `pnpm` 8+（桌面端建议 `pnpm` 10+）
 
 ### 本地开发与测试
 
@@ -265,11 +340,34 @@ pnpm test
 # 构建生产包
 pnpm build
 
+# GitHub Pages 子路径构建校验（macOS / Linux）
+VITE_BASE=/folio/ pnpm build
+# Windows PowerShell
+$env:VITE_BASE='/folio/'; pnpm build; Remove-Item Env:VITE_BASE
+
 # 在本机预览生产包，测试离线功能
 pnpm preview
 ```
 
 发布网页时把 `dist/` 里的所有内容一起放到 HTTPS 静态站点，保留目录结构。仓库已有 [GitHub Pages 工作流](.github/workflows/deploy-pages.yml)，会在推送到 `main` 后按仓库子路径构建。离线缓存仅在生产构建中启用，可在 localhost 上测试。调试时用浏览器清理缓存前请先备份数据。
+
+### 构建 Electron 桌面端（Windows / macOS）
+
+```bash
+# 仅编译桌面端主进程与预加载脚本（输出到 electron/app/out/）
+pnpm desktop:compile
+
+# 启动桌面端热更新开发窗口
+pnpm desktop:dev
+
+# 在 Windows 上构建 x64 NSIS 安装包 → dist-electron/
+pnpm desktop:build
+
+# 在 macOS 上构建 arm64 与 x64 双架构 .dmg → dist-electron/
+pnpm desktop:build:mac
+```
+
+更多桌面端开发、验收与安全接口说明见 [electron/README.md](./electron/README.md)，macOS 临时签名首次打开方式见 [electron/First-launch.md](./electron/First-launch.md)。
 
 ### 构建 Android APK（可选）
 
@@ -285,7 +383,7 @@ cd android
 ./gradlew assembleRelease
 ```
 
-> **签名安全提示**：`android/signing/`、`*.jks`、`*.keystore`、`keystore.properties` 与 `*.apk` 均已加入 `.gitignore`，请将个人签名文件妥善备份在本机或加密存储中，**切勿提交到任何公开仓库**。
+> **签名与产物安全提示**：`android/signing/`、`*.jks`、`*.keystore`、`keystore.properties`、`*.apk`、`*.aab`、`*.exe`、`*.dmg` 与 `*.blockmap` 均已加入 `.gitignore`，请将个人签名文件妥善备份在本机或加密存储中，**切勿提交到任何公开仓库**。
 
 ---
 
@@ -294,7 +392,7 @@ cd android
 本项目基于 [MIT License](./LICENSE) 开源。核心第三方生产依赖及其实际核对的许可协议清单详见 [OPEN_SOURCE_LICENSES.md](./OPEN_SOURCE_LICENSES.md)。
 
 - 前端框架与构建：React 18、Vite 6、TypeScript、Tailwind CSS v4
-- 跨端与网络：Capacitor 7、OkHttp 4
+- 跨端与网络：Capacitor 7、Electron、OkHttp 4
 - 存储与渲染：Dexie、pdfjs-dist、pdf-lib、perfect-freehand、KaTeX、ExcelJS、docx-preview、pptx-preview、foliate-js、jszip、DOMPurify、html-to-image
 
 ---

@@ -8,18 +8,24 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.1.0-0B57D0?style=flat-square" alt="Version: v1.1.0" />
-  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | macOS" />
+  <img src="https://img.shields.io/badge/Version-v1.2.0-0B57D0?style=flat-square" alt="Version: v1.2.0" />
+  <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20Windows%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | Windows | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
-> **Platforms** · Web, iPhone and iPad via Safari or a Home Screen web app (PWA), Android (Capacitor 7, OkHttp 4, Android System WebView 70+), and macOS (Electron `.dmg`).
+> **Core Principles** · **Local-First** (IndexedDB) · **MIT Open-Source** · **BYOK / BYOS** (no mandatory central server) · **Android System WebView 70+** · **5 Languages** (`zh-CN` / `zh-TW` / `en` / `fr` / `ru`)
 
-### Download & Usage (v1.1.0)
+### Download & Platform Matrix (v1.2.0)
 
-- **Android**: Download the same-signature upgrade package `Folio-v1.1.0-android.apk` from [GitHub Releases](https://github.com/Latescent-Tan/folio/releases).
-- **macOS**: Download the `.dmg` installer (Electron-based, standalone with local data persistence) from [GitHub Releases](https://github.com/Latescent-Tan/folio/releases) and drag Folio into **Applications**.
-- **Web / iPhone / iPad (PWA)**: Open [https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/) in Safari and choose **Share → Add to Home Screen** for offline use.
+- **All-Platform Installers**: [GitHub Releases (latest)](https://github.com/Latescent-Tan/folio/releases/latest)
+- **Web / PWA Online App**: [https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/)
+
+| Platform | Distribution / Artifact Name | Architecture & Compatibility |
+| :--- | :--- | :--- |
+| **Android** | `Folio-v1.2.0-android.apk` | Capacitor 7 + OkHttp 4, WebView 70+, same-signature upgrade supported |
+| **Windows Desktop** | `Folio-v1.2.0-windows-x64-setup.exe` | Electron x64 NSIS setup wizard (custom install path & desktop shortcut) |
+| **macOS Desktop** | `Folio-v1.2.0-macos-arm64.dmg` (Apple Silicon)<br />`Folio-v1.2.0-macos-x64.dmg` (Intel) | Electron ad-hoc signed, not notarized; [first-launch guide](./electron/First-launch.md) |
+| **Web / PWA (incl. iPhone & iPad)** | Direct browser access or Add to Home Screen | Offline caching & on-demand downloadable document tools |
 
 ### [Open Folio](https://latescent-tan.github.io/folio/) on iPhone or iPad
 
@@ -111,9 +117,11 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
 - Includes offline demo data when no API key is configured.
 
 ### 5. Pluggable Cloud Sync (BYOS) & Full `.zip` Backup
-- Built around a unified `SyncProvider` interface with two built-in adapters:
+- Now ships **4 built-in cloud sync adapters**, all sharing the same ZIP backup format interoperable with offline backups:
   - **Google Drive** (official API, OAuth 2.0 PKCE with minimal `drive.file` scope)
   - **Generic WebDAV** (works with Jianguoyun, Synology/UGREEN NAS, Nextcloud, and compatible servers)
+  - **Microsoft OneDrive** (OAuth 2.0 PKCE, zero `client_secret`, scoped to AppFolder only)
+  - **S3-Compatible Object Storage** (pure TypeScript + Web Crypto SigV4 for Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO / custom S3)
 - Smart merge using `updatedAt` and `deletedAt` tombstones. Large source document binaries are optional (disabled by default); missing originals show a friendly placeholder with one-click local re-linking.
 - Offline full `.zip` backup and restore powered by `jszip`. Restoring/overwriting **never wipes local API keys or cloud credentials**.
 
@@ -121,13 +129,12 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
 - **Light / Dark / System** themes with zero cold-start flash. Dark mode leaves PDFs, document pages, ink colors, and overview card export palettes untouched.
 - **5 Languages**: `zh-CN`, `zh-TW`, `en`, `fr`, `ru`.
 - **Route Keep-Alive**: Switching tabs preserves drafts, active streaming answers, canvas state, and scroll positions.
-- **Adaptive Layouts**: Pinned 6-slot bottom bar on phones, centered reading flow on tablet portrait, dual-column workspace with a collapsible sidebar on tablet landscape / desktop, and native `WindowInsetsCompat` adaptation for gesture vs. 3-button navigation.
+- **Adaptive Layouts**: Pinned 6-slot Liquid Glass bottom dock on phones (adjustable opacity and blur), centered reading flow on tablet portrait, dual-column workspace with a collapsible sidebar on tablet landscape / desktop, native `WindowInsetsCompat` adaptation for gesture vs. 3-button navigation, plus ongoing iPhone/iPad adaptation and PWA offline caching.
 - **Legacy WebView Compatibility**: Targets `Chrome 70+` / `Android System WebView 70+` with the legacy `pdfjs-dist` build, startup polyfills, and an ES5 fallback error panel.
-- **What's New in v1.1.0**:
-  - **macOS Desktop Support (Electron)**: `.dmg` installer for standalone execution and local data persistence.
-  - **iPhone / iPad Adaptation**: Refined iOS / iPadOS viewport layout, safe-area handling, and touch interactions.
-  - **Offline Reading (PWA)**: Web offline caching and downloadable offline document components.
-  - **Liquid Glass Dock**: Redesigned Liquid Glass bottom navigation bar with adjustable opacity and blur intensity.
+- **v1.2.0 Highlights**:
+  - **Windows / macOS Electron Desktop**: Default 1280×800 widescreen window with single-instance lock, external links opened in the system browser, read-only `folio://app/index.html` protocol and persistent local IndexedDB; minimal secure bridge (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, exposing `window.folioDesktop` only in the main frame) and main-process native network channel `folio:net-request` (used by S3 direct requests and small read-only OneDrive fallback reads to bypass CORS).
+  - **Microsoft OneDrive BYOS Sync**: Pure client-side OAuth 2.0 + PKCE (S256) with zero `client_secret`, minimal `Files.ReadWrite.AppFolder offline_access` scope (`folio-backup-latest.zip` inside AppFolder), automatic token refresh with cross-tab lock isolation, manual callback URL / authorization code paste fallback in restricted WebViews, and double-confirmed merge restore.
+  - **S3-Compatible Object Storage BYOS Sync**: Lightweight pure TypeScript + Web Crypto AWS Signature V4 (no `@aws-sdk/client-s3`), 5 built-in presets, automatic native desktop transport bypassing CORS, friendly XML error code mapping, and double-confirmed restore.
 
 ---
 
@@ -176,7 +183,7 @@ Navigate to **More → API Settings** (`更多 → API 接入`). Four independen
 
 ### B. Cloud Sync Setup (BYOS Pluggable Storage)
 
-Navigate to **More → Cloud Sync** (`更多 → 云端接入`). Powered by a pluggable `SyncProvider` interface, sync uses the standard `folio-sync-v2.zip` bundle format (100% compatible with offline backups) with two built-in adapters:
+Navigate to **More → Cloud Sync** (`更多 → 云端接入`). Folio now ships **4 built-in cloud sync adapters**: WebDAV and Google Drive use `folio-sync-v2.zip`, while Microsoft OneDrive and S3-compatible storage use `folio-backup-latest.zip` — all sharing the same ZIP backup schema compatible with offline backups.
 
 <details>
 <summary><b>Option 1: Generic WebDAV (Jianguoyun, Synology / UGREEN NAS, Nextcloud)</b></summary>
@@ -192,7 +199,7 @@ Example parameters for **Jianguoyun** (`坚果云`) or any standard WebDAV serve
 
 - Uses standard `PROPFIND` (Depth 0), `MKCOL`, `PUT`, and `GET` calls without hardcoding private vendor APIs.
 - Click **Save Local Config → Test Connection** after filling the fields.
-- **CORS Note**: Desktop browsers may block direct WebDAV requests due to CORS policies. Installing the **Android APK** routes traffic through `NativeHttp` to connect directly; in web preview mode, you can use the offline `.zip` backup right on the same page.
+- **CORS Note**: Web browsers may block direct WebDAV requests due to CORS policies. Installing the **Android APK** routes traffic through `NativeHttp` to connect directly; on the web, you can use the offline `.zip` backup on the same page or S3 desktop direct sync.
 
 </details>
 
@@ -214,40 +221,108 @@ No private client secrets are shipped in Folio. Create your own OAuth client in 
 
 </details>
 
+<details>
+<summary><b>Option 3: Microsoft OneDrive (OAuth 2.0 PKCE · AppFolder)</b></summary>
+
+Uses pure client-side OAuth 2.0 Authorization Code + **PKCE (S256)** with **no `client_secret`**. Requests only the minimal `Files.ReadWrite.AppFolder offline_access` scope, storing `folio-backup-latest.zip` strictly inside the app folder (`Apps/Folio/`).
+
+**Microsoft Entra ID Setup:**
+
+1. Register a new public client application in Microsoft Entra ID (no client secret needed).
+2. Under **Authentication**, add a **Single-page application (SPA)** platform and register the **Redirect URI** shown in Folio:
+   - Web: your current app URL (e.g., `https://latescent-tan.github.io/folio/`).
+   - Desktop / Native: `http://localhost/folio-onedrive` (packaged desktop apps listen on a random loopback port; Entra ID ignores the port for `localhost`).
+3. Paste the **Application (client) ID** into **More → Cloud Sync → Microsoft OneDrive** and click **Connect OneDrive**.
+4. Tokens refresh silently with cross-tab lock isolation. In restricted WebViews where automatic redirect is unavailable, paste the full **callback URL or authorization code** manually to finish connecting. Restore always asks for confirmation and lets you resolve document conflicts item by item.
+
+</details>
+
+<details>
+<summary><b>Option 4: S3-Compatible Object Storage (Web Crypto SigV4 · No <code>@aws-sdk/client-s3</code>)</b></summary>
+
+Implements lightweight **AWS Signature V4** signing in pure TypeScript + Web Crypto API without pulling in `@aws-sdk/client-s3`. Stores backups at `{prefix}folio-backup-latest.zip` (default prefix: `folio/`).
+
+| Provider Preset | Endpoint Example | Default Region | `forcePathStyle` |
+| :--- | :--- | :--- | :--- |
+| **Alibaba Cloud OSS** | `https://oss-cn-hangzhou.aliyuncs.com` | `oss-cn-hangzhou` | `false` |
+| **Tencent Cloud COS** | `https://cos.ap-guangzhou.myqcloud.com` | `ap-guangzhou` | `false` |
+| **Cloudflare R2** | `https://<account_id>.r2.cloudflarestorage.com` | `auto` | `false` |
+| **MinIO / Self-Hosted** | `https://minio.example.com:9000` | `us-east-1` | `true` |
+| **Custom S3 / AWS** | `https://s3.us-east-1.amazonaws.com` | `us-east-1` | `false` (toggleable) |
+
+- **Electron Desktop**: Automatically routes requests through `window.folioDesktop.netRequest` to bypass CORS. Maximum single ZIP size over the native bridge is **64 MiB** (disable "Include original document files" or use offline ZIP backup if larger).
+- **Web / Android CORS Checklist**: If browser/WebView requests are blocked, configure your bucket CORS policy to allow:
+  - AllowedOrigins: your current app origin (e.g., `https://latescent-tan.github.io`)
+  - AllowedMethods: `GET`, `PUT`, `HEAD`
+  - AllowedHeaders: `Authorization`, `x-amz-*`, `Content-Type`
+
+</details>
+
 <p align="center">
   <img src="./docs/screenshots/cloud-sync.png" alt="Folio cloud sync UI with sanitized demo placeholders" width="740" /><br />
-  <sub>Cloud Sync UI (Google Drive & Generic WebDAV adapters with sanitized demo placeholders)</sub>
+  <sub>Cloud Sync UI (earlier dual-adapter screenshot; OneDrive & S3 cards are now live under More → Cloud Sync — updated screenshot coming soon)</sub>
 </p>
 
 - **Payload & Large-File Control**: Sync covers mistakes, notes, vector annotations, notebooks, voice transcripts, overview cards, and insights — **strictly excluding API keys, passwords, and tokens**. The **Sync original document files** toggle is **OFF by default** (warns above 50 MB). Opening a synced document whose original PDF/Office binary is absent shows a friendly placeholder with a one-click **re-link local original file** button.
-- **Conflict Safety & Offline Alternative**: Provides four double-confirmed actions (Smart Merge Upload / Overwrite Remote / Smart Merge Pull / Overwrite Local) using `updatedAt` timestamps and `deletedAt` tombstones to prevent deleted entries from resurrecting. **Overwrite Local never wipes local API keys or cloud credentials.** Users without cloud storage can rely on the built-in **offline `.zip` full backup & restore** on the same screen. Extension slots are reserved for **OneDrive** and **S3-compatible storage (OSS / COS / R2)**.
+- **Conflict Safety & Offline Alternative**: Provides double-confirmed sync/merge/overwrite actions using `updatedAt` timestamps and `deletedAt` tombstones to prevent deleted entries from resurrecting. **Overwrite Local never wipes local API keys or cloud credentials.** Users without cloud storage can rely on the built-in **offline `.zip` full backup & restore** on the same screen.
 
 ---
 
 ## Design Principles & Privacy
 
 - **Local-First**: All mistakes, notes, annotations, voice transcripts, and overview cards live locally in IndexedDB (Dexie).
-- **Zero Hardcoded Secrets**: No API keys, OAuth secrets, or cloud passwords exist in the repository or build artifacts. Cloud sync and backups exclude all credentials by default.
+- **Zero Hardcoded Secrets & Credential Stripping**: No API keys, OAuth secrets, cloud passwords, or S3 keys exist in the repository or build artifacts. Credentials remain strictly local (API keys in `slotConfigs`, WebDAV / Google Drive / S3 configs in `LOCAL_ONLY_SETTING_KEYS`, and OneDrive tokens isolated in `localStorage` under `folio.onedrive.session.v1`). Default `.zip` / `.json` exports and cloud uploads automatically exclude all credentials; restoring never wipes local credentials.
+- **Offline Resilience**: Expired tokens, network outages, or sync errors never block local offline reading, note editing, or ink annotation.
 - **Intentional Boundaries**:
   - Preserves your authentic handwriting — **no handwriting beautification or font replacement**.
-  - **No `tldraw`** and **no multi-hundred-MB LibreOffice WASM**.
+  - **No `tldraw`**, **no multi-hundred-MB LibreOffice WASM**, and **no `@aws-sdk/client-s3`**.
   - Clean, permissive open-source dependency stack.
 
 ---
 
 ## Roadmap
 
-- **v1.1.0 (Current Stable)**: macOS desktop app (Electron `.dmg`), iPhone / iPad viewport & safe-area adaptation, PWA offline reading cache, and Liquid Glass bottom navigation bar with adjustable opacity/blur intensity
-- **v1.2.0 (Planned)**: Windows desktop release (packaged with **Electron** into an `.exe` installer, with native direct networking bypassing CORS and a widescreen experience), BYOS cloud sync expansion (official support for **Microsoft OneDrive** and **S3-compatible object storage**: Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO), and cross-platform startup auto-update check (`version.json` static source first with GitHub Releases API fallback)
+- **v1.1.0 (Released)**: Base macOS desktop app (Electron `.dmg`), iPhone / iPad viewport & safe-area adaptation, PWA offline reading cache, and Liquid Glass bottom navigation bar with adjustable opacity/blur intensity
+- **v1.2.0 (Current · Wrapping Up)**: Windows desktop app (Electron x64 NSIS `.exe` with main-process native network bridge `folio:net-request`), dual-architecture macOS `.dmg` builds (`arm64` / `x64`) with verification, and BYOS cloud sync with **Microsoft OneDrive (PKCE AppFolder)** and **S3-compatible object storage (pure Web Crypto SigV4)**; *cross-platform startup auto-update check (`version.json` static primary + GitHub Releases API fallback) is still in progress and not yet merged into `main`*
 - **v1.3.0 (Planned)**: Journaling & annotation core tools upgrade — tape tool, sticky notes, virtual ruler, selective eraser & clear-by-type, plus dotted, Cornell, weekly, and monthly vector paper templates
+
+---
+
+## Project Structure
+
+```text
+folio/
+├── .github/workflows/       # GitHub Pages deployment & macOS DMG build workflows
+├── android/                 # Capacitor 7 Android native project & NativeHttp plugin
+├── build/                   # Desktop icons (icon.ico / icon.icns) & PWA / SW build helpers
+├── docs/screenshots/        # README screenshots & demo GIF
+├── electron/                # Electron main process, preload, network bridge & desktop tests
+└── src/
+    ├── config/              # Build-time version injection & open-source license list
+    ├── db/                  # Dexie (IndexedDB) schema & types
+    ├── features/
+    │   ├── snap-solve/      # AI Problem Solver
+    │   ├── pdf-studio/      # Multi-format Document Studio & blank notebooks
+    │   ├── insights/        # Cross-note Insights
+    │   ├── voice-studio/    # Voice notes & transcription
+    │   ├── overview-card/   # Editable Overview Cards
+    │   ├── vault/           # Mistakes & Notes Vault, offline ZIP backup
+    │   ├── sync/            # BYOS Cloud Sync (Google Drive / WebDAV / OneDrive / S3)
+    │   ├── settings/        # BYOK multi-slot API settings & billing guard
+    │   └── more/            # Theme, Liquid Glass, language & about page
+    ├── i18n/                # 5-language dictionaries & alignment tests
+    ├── platform/            # Cross-platform transport, export & legacy WebView compat
+    ├── services/            # Backup serialization, sync registry & adapters
+    └── types/               # Shared contracts (incl. folioDesktop.d.ts)
+```
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
-- Node.js 18+ (LTS recommended)
-- `pnpm` 8+
+- Node.js 18+ (Node.js 24 recommended for desktop builds to match macOS CI)
+- `pnpm` 8+ (`pnpm` 10+ recommended for desktop builds)
 
 ### Local Development & Testing
 
@@ -265,11 +340,34 @@ pnpm test
 # Build for production
 pnpm build
 
+# Verify GitHub Pages subpath build (macOS / Linux)
+VITE_BASE=/folio/ pnpm build
+# Windows PowerShell
+$env:VITE_BASE='/folio/'; pnpm build; Remove-Item Env:VITE_BASE
+
 # Preview the production build locally and test offline mode
 pnpm preview
 ```
 
 To deploy the web app, serve the complete contents of `dist/` over HTTPS and keep the folder structure intact. The existing [GitHub Pages workflow](.github/workflows/deploy-pages.yml) builds for the repository subpath after a push to `main`. Offline caching runs in production builds and can be tested on localhost. Back up your data before clearing browser storage.
+
+### Building Electron Desktop Apps (Windows / macOS)
+
+```bash
+# Compile Electron main & preload scripts only (outputs to electron/app/out/)
+pnpm desktop:compile
+
+# Run Electron desktop dev window with Vite HMR
+pnpm desktop:dev
+
+# Build Windows x64 NSIS installer → dist-electron/
+pnpm desktop:build
+
+# Build macOS arm64 & x64 DMGs → dist-electron/
+pnpm desktop:build:mac
+```
+
+See [electron/README.md](./electron/README.md) for desktop development, verification, and IPC security details, and [electron/First-launch.md](./electron/First-launch.md) for macOS ad-hoc first-launch instructions.
 
 ### Building the Android APK (Optional)
 
@@ -285,7 +383,7 @@ cd android
 ./gradlew assembleRelease
 ```
 
-> **Signing Security Note**: `android/signing/`, `*.jks`, `*.keystore`, `keystore.properties`, and `*.apk` are all ignored in `.gitignore`. Keep your signing keystore backed up privately and **never commit it to a public repository**.
+> **Signing & Artifact Security Note**: `android/signing/`, `*.jks`, `*.keystore`, `keystore.properties`, `*.apk`, `*.aab`, `*.exe`, `*.dmg`, and `*.blockmap` are all ignored in `.gitignore`. Keep your signing keystore backed up privately and **never commit it to a public repository**.
 
 ---
 
@@ -294,7 +392,7 @@ cd android
 Released under the [MIT License](./LICENSE). See [OPEN_SOURCE_LICENSES.md](./OPEN_SOURCE_LICENSES.md) for the audited list of core production dependencies and their licenses.
 
 - UI & Build: React 18, Vite 6, TypeScript, Tailwind CSS v4
-- Runtime & Networking: Capacitor 7, OkHttp 4
+- Runtime & Networking: Capacitor 7, Electron, OkHttp 4
 - Storage & Rendering: Dexie, pdfjs-dist, pdf-lib, perfect-freehand, KaTeX, ExcelJS, docx-preview, pptx-preview, foliate-js, jszip, DOMPurify, html-to-image
 
 ---
