@@ -25,11 +25,11 @@ export function mapSdkToAndroidVersion(sdk: number): string {
 }
 
 const rawVersionName =
-  typeof __APP_VERSION_NAME__ !== 'undefined' ? __APP_VERSION_NAME__ : '1.1.0';
+  typeof __APP_VERSION_NAME__ !== 'undefined' ? __APP_VERSION_NAME__ : '1.2.0';
 const rawVersionCode =
   typeof __APP_VERSION_CODE__ !== 'undefined' ? __APP_VERSION_CODE__ : 10;
 const rawPkgVersion =
-  typeof __PKG_VERSION__ !== 'undefined' ? __PKG_VERSION__ : '1.1.0';
+  typeof __PKG_VERSION__ !== 'undefined' ? __PKG_VERSION__ : '1.2.0';
 const rawMinSdk =
   typeof __ANDROID_MIN_SDK__ !== 'undefined' ? __ANDROID_MIN_SDK__ : 23;
 
