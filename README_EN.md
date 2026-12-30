@@ -238,8 +238,8 @@ No private client secrets are shipped in Folio. Create your own OAuth client in 
 ## Roadmap
 
 - **v1.1.0 (Current Stable)**: macOS desktop app (Electron `.dmg`), iPhone / iPad viewport & safe-area adaptation, PWA offline reading cache, and Liquid Glass bottom navigation bar with adjustable opacity/blur intensity
-- **v1.0.2 (Released)**: Full-featured Android & Web handwriting annotation and offline study workspace (completed 5-language i18n alignment and mobile handwriting annotation fixes)
-- **v1.2.0 (Planned)**: Windows desktop release (packaged with **Electron** into an `.exe` installer, with native direct networking bypassing CORS and a widescreen experience) and BYOS cloud sync expansion (official support for **Microsoft OneDrive** and **S3-compatible object storage**: Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO)
+- **v1.2.0 (Planned)**: Windows desktop release (packaged with **Electron** into an `.exe` installer, with native direct networking bypassing CORS and a widescreen experience), BYOS cloud sync expansion (official support for **Microsoft OneDrive** and **S3-compatible object storage**: Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO), and cross-platform startup auto-update check (`version.json` static source first with GitHub Releases API fallback)
+- **v1.3.0 (Planned)**: Journaling & annotation core tools upgrade — tape tool, sticky notes, virtual ruler, selective eraser & clear-by-type, plus dotted, Cornell, weekly, and monthly vector paper templates
 
 ---
 
