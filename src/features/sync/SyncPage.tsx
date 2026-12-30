@@ -42,6 +42,7 @@ import { formatSizeLabel } from '../../services/backup/zipBackupService';
 import { VaultBackupCard } from '../vault/VaultBackupCard';
 import { S3SyncCard } from './S3SyncCard';
 import { formatLocaleDate, useI18n, type TranslationKey } from '../../i18n';
+import { OneDriveCard } from './OneDriveCard';
 
 type PendingSyncAction =
   | 'merge_upload'
@@ -749,6 +750,7 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
       {/* 可插拔扩展位说明卡片 */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {PLANNED_SYNC_EXTENSIONS.map((ext) => {
+          if (ext.id === 'onedrive') return <OneDriveCard key={ext.id} onDataChanged={onDataChanged} />;
           const extKeys = EXT_I18N_KEYS[ext.id];
           return (
             <div
