@@ -67,7 +67,7 @@ export function classifyWebDavError(params: {
   if (errName === 'TypeError' || /failed to fetch|networkerror|cors/i.test(errMsg)) {
     return {
       message:
-        '这是浏览器安全限制（CORS）拦截了网页直连 WebDAV，打包成 V5 的 APK / EXE 原生应用后即可直接连通；目前在电脑浏览器里可先使用「完整 .zip 离线备份」中转。',
+        '这是浏览器安全限制（CORS）拦截了网页直连 WebDAV，改用 Folio 原生客户端（Android / 桌面端）后即可直接连通；目前在网页端可先使用「完整 .zip 离线备份」中转。',
       isCorsBlocked: true,
     };
   }
@@ -100,7 +100,7 @@ function validateConfig(config: SyncLocalConfig): SyncProviderCallResult<{
     ok: true,
     message: 'ok',
     data: {
-      dirUrl: normalizeWebDavDirUrl(serverUrl, remotePath || '/StudyWorkbench'),
+      dirUrl: normalizeWebDavDirUrl(serverUrl, remotePath || '/Folio'),
       authHeader: buildBasicAuthHeader(username.trim(), password.trim()),
     },
   };

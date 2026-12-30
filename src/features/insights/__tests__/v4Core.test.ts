@@ -380,7 +380,7 @@ describe('V4 Core Suite', () => {
     const corsErr = classifyWebDavError({ error: new TypeError('Failed to fetch') });
     expect(corsErr.isCorsBlocked).toBe(true);
     expect(corsErr.message).toContain('浏览器安全限制');
-    expect(corsErr.message).toContain('V5');
+    expect(corsErr.message).toContain('Folio 原生客户端');
   });
 
   it('Beta 笔迹诊断与第三方电容笔判定（排除双指捏合与滑动滚动）', () => {

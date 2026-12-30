@@ -47,7 +47,7 @@ export function checkPkceEnvironment(): { ok: boolean; message?: string } {
     return {
       ok: false,
       message:
-        '当前网页不是安全上下文（仅 https:// 或 http://localhost / http://127.0.0.1 支持 PKCE 加密登录）。请改用 localhost / 127.0.0.1 访问，或等 V5 打包原生应用后使用。',
+        '当前网页不是安全上下文（仅 https:// 或 http://localhost / http://127.0.0.1 支持 PKCE 加密登录）。请改用 localhost / 127.0.0.1 访问，或改用 Folio 原生客户端（Android / 桌面端）后使用。',
     };
   }
   return { ok: true };
@@ -385,7 +385,7 @@ export const googleDriveProvider: SyncProvider = {
       }
       return {
         ok: true,
-        message: `Google Drive 连通正常！专属目录「${config.googleDrive.folderName || 'StudyWorkbench_Sync'}」已就绪。`,
+        message: `Google Drive 连通正常！专属目录「${config.googleDrive.folderName || 'Folio_Sync'}」已就绪。`,
       };
     } catch {
       return { ok: false, message: '连接 Google Drive 失败，请检查网络环境或代理状态。' };
