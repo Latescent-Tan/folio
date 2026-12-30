@@ -51,17 +51,27 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="./docs/screenshots/mobile-dark.png" alt="手机竖屏深色模式：拍题答疑与 KaTeX 公式解析" width="280" /><br />
+      <img src="./docs/screenshots/mobile-dark.png" alt="手机竖屏深色模式：拍题答疑与 KaTeX 公式解析" width="240" /><br />
       <sub><b>深色模式</b> · 拍题答疑与 KaTeX 公式排版</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./docs/screenshots/mobile-light.png" alt="手机竖屏浅色模式：文档批注中心与统一 Hero 标语" width="280" /><br />
+      <img src="./docs/screenshots/mobile-light.png" alt="手机竖屏浅色模式：文档批注中心与统一 Hero 标语" width="240" /><br />
       <sub><b>浅色模式</b> · 文档批注中心与统一 Hero 标语</sub>
     </td>
   </tr>
 </table>
 
-### 平板横屏双栏工作区与原笔迹批注色板
+<p align="center">
+  <img src="./docs/screenshots/mobile-liquid-glass.png" alt="手机端液态玻璃面板与底部 6 格折射导航栏" width="280" /><br />
+  <sub><b>Liquid Glass 液态玻璃</b> · 实时预览镜片、不透明度/模糊度调节、五语切换与底部 6 格底栏</sub>
+</p>
+
+### 桌面宽屏 / 平板横屏工作区与原笔迹批注色板
+
+<p align="center">
+  <img src="./docs/screenshots/desktop-pdf-studio.png" alt="桌面宽屏浅色模式：PDF 文档批注工作台与示例讲义" width="760" /><br />
+  <sub><b>桌面宽屏 PDF 批注工作台（浅色）</b> · 自动收起侧边栏、完整批注工具栏与内置示例讲义（浏览器 1280×800 视口截取）</sub>
+</p>
 
 <p align="center">
   <img src="./docs/screenshots/tablet-landscape.png" alt="平板横屏双栏工作区与展开侧边栏" width="760" /><br />
@@ -80,8 +90,8 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
       <sub><b>API 接入（浅色）</b> · 四槽位与七大服务商预设（演示占位）</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./docs/screenshots/cloud-sync.png" alt="深色模式：BYOS 云端同步配置页（脱敏演示）" width="400" /><br />
-      <sub><b>云端接入（深色）</b> · Google Drive 与通用 WebDAV（演示占位）</sub>
+      <img src="./docs/screenshots/cloud-sync.png" alt="深色模式：S3 兼容对象存储与 Microsoft OneDrive BYOS 云端接入配置页" width="400" /><br />
+      <sub><b>云端接入（深色）</b> · S3 兼容存储预设与 Microsoft OneDrive PKCE（空配置占位）</sub>
     </td>
   </tr>
 </table>
@@ -259,8 +269,8 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 </details>
 
 <p align="center">
-  <img src="./docs/screenshots/cloud-sync.png" alt="Folio 云端同步配置界面（脱敏演示占位）" width="740" /><br />
-  <sub>云端同步配置界面（当前为早期双适配器界面截图，OneDrive 与 S3 卡片已合入「更多 → 云端接入」，待补充新版截图）</sub>
+  <img src="./docs/screenshots/cloud-sync.png" alt="Folio 云端同步配置界面：S3 兼容对象存储预设与 Microsoft OneDrive PKCE 卡片" width="740" /><br />
+  <sub>云端接入配置界面（展示 S3 兼容对象存储五大预设与 Microsoft OneDrive PKCE 卡片，图中均为空白占位态，不含任何真实密钥）</sub>
 </p>
 
 - **同步内容与体积保护**：默认同步错题、笔记、矢量批注、纸张笔记本、语音文字、速览图与洞察记录，**严格排除 API Key、网盘密码与授权令牌**。大体积原文档二进制（PDF/PPT/Word 等）的 **「同步原文档文件」开关默认关闭**（开启且超 50 MB 时给出温和提醒）；另一台设备打开未同步原文件的文档时，不会白屏，而是提供**「重新选择本地原文件关联」**按钮让原批注立刻归位。
