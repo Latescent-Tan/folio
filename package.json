@@ -1,7 +1,7 @@
 {
   "name": "folio",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.2",
   "type": "module",
   "description": "Folio — Your quiet space to annotate and connect.",
   "license": "MIT",

@@ -299,6 +299,17 @@ export interface PdfDocumentRecord {
 
 export type DocumentRecord = PdfDocumentRecord;
 
+/** Disposable, local-only previews. Never include these in a backup or sync bundle. */
+export interface PdfThumbnailRecord {
+  pageKey: string;
+  docUuid: string;
+  pageNumber: number;
+  source: string;
+  image: Blob;
+  byteSize: number;
+  lastAccessedAt: number;
+}
+
 /* ==================== V4：福至心灵（跨笔记与错题关联洞察） ==================== */
 
 export type InsightCategory =

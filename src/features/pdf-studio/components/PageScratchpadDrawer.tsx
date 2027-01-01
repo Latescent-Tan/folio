@@ -72,14 +72,24 @@ export function PageScratchpadDrawer({
   const prevTimeRef = useRef<number>(0);
   const prevPressureRef = useRef<number>(0.5);
   const pageKey = makePageKey(docUuid, pageNumber);
+  const [loadedPage, setLoadedPage] = useState<string | null>(null);
 
   // 随文档与页码自动加载本页专属草稿
   useEffect(() => {
+    activeStrokeRef.current = null;
+    eraserDirtyRef.current = null;
+    eraserLastPtRef.current = null;
+    eraserChangedRef.current = false;
+    if (!open || !isActive) {
+      setLoadedPage(null);
+      return;
+    }
     let cancelled = false;
     const load = async () => {
       const rec = await db.pdfScratchpads.get(pageKey);
       if (cancelled) return;
-      setStrokes(rec?.strokes ?? []);
+      setStrokes(rec && !rec.deletedAt ? rec.strokes : []);
+      setLoadedPage(pageKey);
       setUndoStack([]);
       setRedoStack([]);
     };
@@ -87,7 +97,7 @@ export function PageScratchpadDrawer({
     return () => {
       cancelled = true;
     };
-  }, [pageKey]);
+  }, [pageKey, open, isActive]);
 
   const persistStrokes = async (next: VectorStroke[]) => {
     await db.pdfScratchpads.put({
@@ -149,7 +159,7 @@ export function PageScratchpadDrawer({
     if (open && isActive) redraw();
   }, [open, isActive, strokes]);
 
-  if (!open) return null;
+  if (!open || !isActive || loadedPage !== pageKey) return null;
 
   const getLocalPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current!.getBoundingClientRect();

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
   ArrowLeft,
   ChevronDown,
@@ -10,13 +10,14 @@ import {
   FileUp,
   Hand,
   Loader2,
+  PanelLeft,
   Plus,
   Trash2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { db, deleteNotebookPageCascade, makePageKey } from '../../db/database';
+import { db, deleteNotebookPageCascade, pdfSourceIdentity, replaceDocumentSource } from '../../db/database';
 import {
   createUuid,
   type AnnotationLayerId,
@@ -26,10 +27,7 @@ import {
   type PageOverlayElement,
   type PaperTemplateType,
   type PdfDocumentRecord,
-  type PdfPageAnnotationRecord,
   type SlotConfig,
-  type TapeMask,
-  type VectorStroke,
 } from '../../db/types';
 import { saveOrShareExportFile } from '../../platform/fileExport';
 import { registerBackHandler } from '../../platform/backHandler';
@@ -48,23 +46,12 @@ import {
   type StylusBarrelAction,
   type StylusTempTool,
 } from './engine/stylusEngine';
-import {
-  applyScrollOffset,
-  computeWheelZoomScale,
-  computeZoomAnchor,
-  computeZoomScrollDelta,
-  evaluateWheelPageFlip,
-  resolveShiftWheelHorizontalDelta,
-  type WheelFlipState,
-  type ZoomAnchor,
-} from './engine/viewportInteraction';
 import { usePdfStudioShortcuts } from './hooks/usePdfStudioShortcuts';
 import {
   formatShortcutCombo,
   isMacPlatform,
   type PdfShortcutAction,
 } from './engine/shortcuts';
-import { applyPanDelta } from './engine/gestureController';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import {
   STYLUS_EVENT_NAME,
@@ -80,7 +67,11 @@ import {
 import { restyleSelectedStrokes } from './engine/lassoUtils';
 import { getDefaultPdfTool } from './engine/gestureController';
 import { FloatingPageNavigator } from './components/FloatingPageNavigator';
-import { openPdfDocument, renderPdfPageToCanvas } from './services/pdfRenderer';
+import { closePdfDocument, openPdfDocument, pageInfo, readBlobBytes } from './services/pdfRenderer';
+import type { OpenPdf } from './hooks/usePdfViewport';
+import { useStudioViewport } from './hooks/useStudioViewport';
+import { EMPTY_PAGE, usePageSnapshots, type PageSnapshot } from './hooks/usePageSnapshots';
+import { DocumentScroller, PdfContinuousReader } from './components/PdfContinuousReader';
 import {
   detectDocumentFormat,
   getFormatBadgeClass,
@@ -122,11 +113,7 @@ import {
   updatePenDiagnosticSnapshot,
 } from './services/penDiagnostics';
 
-interface PageSnapshot {
-  strokes: VectorStroke[];
-  tapes: TapeMask[];
-  elements: PageOverlayElement[];
-}
+const NO_SELECTION: string[] = [];
 
 interface PdfStudioPageProps {
   isActive?: boolean;
@@ -165,16 +152,23 @@ export function PdfStudioPage({
   const activeDoc = documents.find((d) => d.uuid === activeDocUuid) ?? null;
   const activeDocType = activeDoc?.docType ?? 'pdf';
   const isPdf = activeDocType === 'pdf';
+  // Non-PDF parsers write their own page count after loading. Only a PDF page
+  // count change (e.g. an appended notebook page) should reopen the reader.
+  const pdfPageCount = isPdf ? activeDoc?.pageCount : undefined;
+  const sourceIdentity = useMemo(() => isPdf && activeDoc
+    ? pdfSourceIdentity(db, activeDoc.uuid) : undefined, [activeDoc, isPdf]);
   const isMissingOriginalBlob = Boolean(
     activeDoc && (activeDoc.missingOriginalBlob || !activeDoc.pdfBlob || activeDoc.pdfBlob.size === 0),
   );
 
-  const [pdfProxy, setPdfProxy] = useState<PDFDocumentProxy | null>(null);
+  const [book, setBook] = useState<OpenPdf | null>(null);
+  const [openAttempt, setOpenAttempt] = useState(0);
+  const [showThumbnails, setShowThumbnails] = useState(false);
+  const importRef = useRef<{ uuid: string; proxy: PDFDocumentProxy } | null>(null);
   const [sections, setSections] = useState<RenderableSectionPayload[]>([]);
   const [isDocLoading, setIsDocLoading] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
-  const [baseSize, setBaseSize] = useState({ width: 595, height: 842 });
-  const [scale, setScale] = useState(1);
+  const [sectionSize, setBaseSize] = useState({ width: 595, height: 842 });
   const [renderError, setRenderError] = useState('');
 
   // 工具状态（手机窄屏或未检测到触控笔时默认进入「抓手翻页」模式）
@@ -340,9 +334,6 @@ export function PdfStudioPage({
   const [fullTools, setFullTools] = useState(false);
 
   // 当前页批注与 Undo/Redo 栈
-  const [strokes, setStrokes] = useState<VectorStroke[]>([]);
-  const [tapes, setTapes] = useState<TapeMask[]>([]);
-  const [elements, setElements] = useState<PageOverlayElement[]>([]);
   const [undoStack, setUndoStack] = useState<PageSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<PageSnapshot[]>([]);
   const [selectedStrokeIds, setSelectedStrokeIds] = useState<string[]>([]);
@@ -354,88 +345,32 @@ export function PdfStudioPage({
   const [diagSnapshot, setDiagSnapshot] = useState(createInitialPenDiagnostic);
   const [capState, setCapState] = useState(createCapacitiveDetectorState);
 
-  const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const baseDomRef = useRef<HTMLDivElement | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const stageWrapperRef = useRef<HTMLDivElement | null>(null);
-  const pendingZoomAnchorRef = useRef<ZoomAnchor | null>(null);
-  const wheelFlipStateRef = useRef<WheelFlipState>({
-    accDelta: 0,
-    lastEventMs: 0,
-    lastFlipMs: 0,
-  });
-  const outerMiddlePanRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
-  const scaleRef = useRef(scale);
-  scaleRef.current = scale;
-  const pageNumberRef = useRef(pageNumber);
-  pageNumberRef.current = pageNumber;
-  const totalPagesRef = useRef(1);
   const insertImgInputRef = useRef<HTMLInputElement | null>(null);
   const relinkFileInputRef = useRef<HTMLInputElement | null>(null);
-  const renderTaskRef = useRef<RenderTask | null>(null);
-  const textSaveTimerRef = useRef<number | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const pptxRef = useRef<PptxController | null>(null);
-  const userZoomedRef = useRef<boolean>(false);
-  const baseSizeRef = useRef(baseSize);
-  baseSizeRef.current = baseSize;
+  const marginRatio = activeDoc?.marginExpansionEnabled ? activeDoc.marginRatio || 0.35 : 0;
+  const totalPages = Math.max(1, (isPdf ? book?.proxy.numPages : sections.length) || activeDoc?.pageCount || 1);
+  const {
+    viewport, scale, setScale, baseSize, fitWidth, zoomAt, zoomAroundViewportCenter,
+    baseCanvasRef, scrollContainerRef, stageWrapperRef,
+  } = useStudioViewport({
+    activeDocUuid, book, isActive, isDocLoading, isMissingOriginalBlob, isPdf,
+    pageNumber, setPageNumber, totalPages, sectionSize, marginRatio,
+  });
+  const annotations = usePageSnapshots(
+    isPdf && !book ? undefined : activeDoc?.uuid, book,
+    isPdf ? viewport.range.first : pageNumber, isPdf ? viewport.range.last : pageNumber,
+    () => setRenderError(t('pdf.inkStorageError')),
+  );
+  const snapshot = annotations.pages.get(pageNumber);
+  const { strokes, tapes, elements } = snapshot ?? EMPTY_PAGE;
 
   // 通知外壳当前是否已打开具体文档（用于横屏自动收起侧边栏最大化纸面书写宽度）
   useEffect(() => {
     onActiveDocChange?.(Boolean(activeDocUuid));
   }, [activeDocUuid, onActiveDocChange]);
-
-  const computeFitScaleForWidth = (lockedWidth: number, containerWidth?: number) => {
-    const measuredAvail =
-      containerWidth && containerWidth > 120
-        ? containerWidth - 36
-        : Math.max(300, window.innerWidth - (window.innerWidth >= 900 ? 180 : 48));
-    // 宽表格保留可读缩放，允许横向平滑滚动，绝不缩到蚂蚁大小
-    if (lockedWidth > 1200) return Math.max(0.75, Math.min(1, measuredAvail / 1120));
-    return Math.max(
-      0.45,
-      Math.min(1.18, Number((measuredAvail / Math.max(520, lockedWidth + 16)).toFixed(2))),
-    );
-  };
-
-  // 转屏 & 侧边栏 260ms 动画收展防抖自愈（280ms 防抖避免过渡期间逐帧重绘 PDF）
-  useEffect(() => {
-    if (!activeDocUuid || !isActive) return undefined;
-    let debounceTimer: number | null = null;
-    let lastContainerWidth = scrollContainerRef.current?.clientWidth ?? 0;
-
-    const scheduleRefit = () => {
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => {
-        const el = scrollContainerRef.current;
-        if (!el || !isActive) return;
-        const nextW = el.clientWidth;
-        if (nextW <= 80) return;
-        if (Math.abs(nextW - lastContainerWidth) < 24) return;
-        lastContainerWidth = nextW;
-        if (!userZoomedRef.current) {
-          setScale(computeFitScaleForWidth(baseSizeRef.current.width, nextW));
-        }
-      }, 280);
-    };
-
-    const observer =
-      typeof ResizeObserver !== 'undefined' && scrollContainerRef.current
-        ? new ResizeObserver(scheduleRefit)
-        : null;
-    if (observer && scrollContainerRef.current) {
-      observer.observe(scrollContainerRef.current);
-    }
-    window.addEventListener('folio:sidebar-settled', scheduleRefit);
-    window.addEventListener('orientationchange', scheduleRefit);
-
-    return () => {
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      observer?.disconnect();
-      window.removeEventListener('folio:sidebar-settled', scheduleRefit);
-      window.removeEventListener('orientationchange', scheduleRefit);
-    };
-  }, [activeDocUuid, isActive]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -444,23 +379,15 @@ export function PdfStudioPage({
     }, 5000);
   };
 
-  const destroyPdfProxy = (proxy: PDFDocumentProxy | null) => {
-    if (!proxy) return;
-    const maybe = proxy as unknown as {
-      destroy?: () => Promise<void> | void;
-      cleanup?: () => Promise<void> | void;
-    };
-    if (typeof maybe.destroy === 'function') void maybe.destroy();
-    else if (typeof maybe.cleanup === 'function') void maybe.cleanup();
-  };
-
-  const computeInitialScale = (lockedWidth: number) => {
-    userZoomedRef.current = false;
-    return computeFitScaleForWidth(lockedWidth, scrollContainerRef.current?.clientWidth);
+  const handlePdfReadError = () => {
+    setBook(null);
+    setIsDocLoading(false);
+    setRenderError(t('pdf.readError'));
   };
 
   // 打开任意格式文档
   useEffect(() => {
+    setShowThumbnails(false);
     if (activeDocUuid && typeof window !== 'undefined') {
       setTool(getDefaultPdfTool(window.innerWidth, hasDetectedStylusRef.current));
     }
@@ -478,20 +405,8 @@ export function PdfStudioPage({
     setSections([]);
     setRenderError('');
 
-    if (!activeDoc) {
-      setPdfProxy((prev) => {
-        destroyPdfProxy(prev);
-        return null;
-      });
-      return;
-    }
-
-    // 同步下发的文档若未包含原文件二进制，绝不调用解析器以免白屏/抛错
-    if (activeDoc.missingOriginalBlob || !activeDoc.pdfBlob || activeDoc.pdfBlob.size === 0) {
-      setPdfProxy((prev) => {
-        destroyPdfProxy(prev);
-        return null;
-      });
+    setBook(null);
+    if (!activeDoc || isMissingOriginalBlob) {
       setIsDocLoading(false);
       return;
     }
@@ -499,43 +414,42 @@ export function PdfStudioPage({
     let cancelled = false;
     const docType = activeDoc.docType ?? 'pdf';
     const ext = activeDoc.fileExtension ?? '.pdf';
+    setIsDocLoading(true);
 
     if (docType === 'pdf') {
-      setIsDocLoading(true);
-      void openPdfDocument(activeDoc.pdfBlob)
-        .then((proxy) => {
-          if (cancelled) {
-            destroyPdfProxy(proxy);
-            return;
-          }
-          setPdfProxy(proxy);
-          setPageNumber(
-            Math.min(Math.max(1, activeDoc.lastOpenedPage || 1), proxy.numPages),
-          );
-          setScale(computeInitialScale(activeDoc.lockedBaseWidth || 595));
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setRenderError(
-              !navigator.onLine && err instanceof TypeError ? t('offline.needReaders') :
-                err instanceof Error ? `PDF 解析失败：${err.message}` : 'PDF 打开失败',
-            );
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setIsDocLoading(false);
-        });
+      const controller = new AbortController();
+      let opened: PDFDocumentProxy | null = null;
+      const imported = importRef.current;
+      importRef.current = null;
+      if (imported && imported.uuid !== activeDoc.uuid) closePdfDocument(imported.proxy);
+      const load = async () => {
+        const proxy = imported?.uuid === activeDoc.uuid
+          ? imported.proxy
+          : await openPdfDocument(activeDoc.pdfBlob, controller.signal, handlePdfReadError);
+        if (cancelled) return closePdfDocument(proxy);
+        opened = proxy;
+        const initialPage = Math.min(Math.max(1, activeDoc.lastOpenedPage || 1), proxy.numPages);
+        const initialSize = pageInfo(await proxy.getPage(initialPage));
+        if (cancelled || proxy.loadingTask.destroyed) return;
+        setPageNumber(initialPage);
+        fitWidth(initialSize.width);
+        setBook({ proxy, initialPage, initialSize });
+      };
+      void load().catch(err => {
+        closePdfDocument(opened);
+        if (!cancelled) {
+          setRenderError(err?.name === 'NotReadableError' ? t('pdf.readError') :
+            !navigator.onLine && err instanceof TypeError ? t('offline.needReaders') : t('pdf.importFail'));
+        }
+      }).finally(() => {
+        if (!cancelled) setIsDocLoading(false);
+      });
       return () => {
         cancelled = true;
+        controller.abort();
+        closePdfDocument(opened);
       };
     }
-
-    // 非 PDF：清空旧 proxy，按需懒加载对应解析器
-    setPdfProxy((prev) => {
-      destroyPdfProxy(prev);
-      return null;
-    });
-    setIsDocLoading(true);
 
     const loadNonPdf = async () => {
       let nextSections: RenderableSectionPayload[] = [];
@@ -650,7 +564,7 @@ export function PdfStudioPage({
       const targetSec = nextSections[safePage - 1];
       if (targetSec) {
         setBaseSize({ width: targetSec.width, height: targetSec.height });
-        setScale(computeInitialScale(targetSec.width));
+        fitWidth(targetSec.width);
       }
       // 同步回填最新页数与章节名称
       if (activeDoc.id !== undefined) {
@@ -678,7 +592,8 @@ export function PdfStudioPage({
     return () => {
       cancelled = true;
     };
-  }, [activeDoc?.uuid, activeDoc?.fileSizeKB, activeDoc?.missingOriginalBlob]);
+  }, [sourceIdentity, activeDoc?.uuid, activeDocType, activeDoc?.fileSizeKB, activeDoc?.pdfBlob?.size,
+    isMissingOriginalBlob, pdfPageCount, openAttempt, fitWidth]);
 
   const currentSection = useMemo(
     () => (!isPdf ? sections[pageNumber - 1] ?? null : null),
@@ -691,118 +606,54 @@ export function PdfStudioPage({
     setBaseSize({ width: currentSection.width, height: currentSection.height });
   }, [currentSection]);
 
-  // PDF 懒加载渲染当前页
-  useEffect(() => {
-    if (!isPdf || !pdfProxy || !baseCanvasRef.current || !activeDoc) return;
-    let cancelled = false;
-    if (renderTaskRef.current) {
-      renderTaskRef.current.cancel();
-      renderTaskRef.current = null;
-    }
-
-    void renderPdfPageToCanvas({
-      pdfDoc: pdfProxy,
-      pageNumber,
-      canvas: baseCanvasRef.current,
-      scale,
-      onTaskCreated: (task) => {
-        renderTaskRef.current = task;
-      },
-    })
-      .then((info) => {
-        if (!cancelled) {
-          setBaseSize({ width: info.width, height: info.height });
-        }
-      })
-      .catch((err: unknown) => {
-        const name = (err as { name?: string })?.name;
-        if (name === 'RenderingCancelledException') return;
-        if (!cancelled) {
-          setRenderError(err instanceof Error ? err.message : '页面渲染异常');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isPdf, pdfProxy, pageNumber, scale, activeDoc?.uuid]);
-
-  // 切换页面/工作表时加载对应批注 & 清空本页 Undo/Redo 栈
-  useEffect(() => {
-    if (!activeDoc) return;
-    let cancelled = false;
-    const key = makePageKey(activeDoc.uuid, pageNumber);
-    void db.pdfPageAnnotations.get(key).then((rec) => {
-      if (cancelled) return;
-      setStrokes(rec?.strokes ?? []);
-      setTapes(rec?.tapes ?? []);
-      setElements(rec?.elements ?? []);
-      setUndoStack([]);
-      setRedoStack([]);
-      setSelectedStrokeIds([]);
-    });
-    if (activeDoc.id !== undefined) {
-      void db.pdfDocuments.update(activeDoc.id, {
-        lastOpenedPage: pageNumber,
-        updatedAt: Date.now(),
-      });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [activeDoc?.uuid, pageNumber]);
-
-  const persistAnnotation = async (
-    docUuid: string,
-    page: number,
-    snap: PageSnapshot,
-  ) => {
-    const rec: PdfPageAnnotationRecord = {
-      pageKey: makePageKey(docUuid, page),
-      docUuid,
-      pageNumber: page,
-      strokes: snap.strokes,
-      tapes: snap.tapes,
-      elements: snap.elements,
-      updatedAt: Date.now(),
-      syncStatus: 'local',
-      deletedAt: null,
-    };
-    await db.pdfPageAnnotations.put(rec);
-  };
-
-  const commitSnapshot = (next: PageSnapshot) => {
-    if (!activeDoc) return;
-    setUndoStack((prev) => [...prev.slice(-39), { strokes, tapes, elements }]);
+  useLayoutEffect(() => {
+    setUndoStack([]);
     setRedoStack([]);
-    setStrokes(next.strokes);
-    setTapes(next.tapes);
-    setElements(next.elements);
-    void persistAnnotation(activeDoc.uuid, pageNumber, next);
+    setSelectedStrokeIds([]);
+    setConfirmDeletePage(false);
+  }, [activeDoc?.uuid, book, pageNumber]);
+
+  // Coalesce a scrollbar drag into one position write. Flush on close, even for a quick jump.
+  const position = useRef<{ id: number; page: number } | null>(null);
+  const savePosition = () => {
+    const pending = position.current;
+    position.current = null;
+    if (pending) void db.pdfDocuments.update(pending.id, {
+      lastOpenedPage: pending.page, updatedAt: Date.now(),
+    }).catch(() => {});
+  };
+  useEffect(() => () => savePosition(), [activeDoc?.uuid]);
+  useEffect(() => {
+    if (activeDoc?.id === undefined || isDocLoading || (isPdf && !book)) return;
+    position.current = { id: activeDoc.id, page: pageNumber };
+    const timer = window.setTimeout(savePosition, 250);
+    return () => window.clearTimeout(timer);
+  }, [activeDoc?.id, pageNumber, book, isDocLoading, isPdf]);
+
+  const commitSnapshot = (next: PageSnapshot, page = pageNumber) => {
+    const previous = annotations.pages.get(page);
+    if (!previous) return;
+    setUndoStack(prev => [...prev.slice(-39), previous]);
+    setRedoStack([]);
+    annotations.update(page, next);
   };
 
   const handleUndo = () => {
-    if (!activeDoc || undoStack.length === 0) return;
+    if (!snapshot || undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
-    setUndoStack((u) => u.slice(0, -1));
-    setRedoStack((r) => [...r, { strokes, tapes, elements }]);
-    setStrokes(prev.strokes);
-    setTapes(prev.tapes);
-    setElements(prev.elements);
+    setUndoStack(u => u.slice(0, -1));
+    setRedoStack(r => [...r, snapshot]);
     setSelectedStrokeIds([]);
-    void persistAnnotation(activeDoc.uuid, pageNumber, prev);
+    annotations.update(pageNumber, prev);
   };
 
   const handleRedo = () => {
-    if (!activeDoc || redoStack.length === 0) return;
+    if (!snapshot || redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
-    setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((u) => [...u, { strokes, tapes, elements }]);
-    setStrokes(next.strokes);
-    setTapes(next.tapes);
-    setElements(next.elements);
+    setRedoStack(r => r.slice(0, -1));
+    setUndoStack(u => [...u, snapshot]);
     setSelectedStrokeIds([]);
-    void persistAnnotation(activeDoc.uuid, pageNumber, next);
+    annotations.update(pageNumber, next);
   };
 
   const handleToggleBetaDiagnostics = (next: boolean) => {
@@ -812,13 +663,13 @@ export function PdfStudioPage({
   const handleRelinkOriginalFile = async (file: File) => {
     if (!activeDoc || activeDoc.id === undefined) return;
     const detected = detectDocumentFormat(file.name, file.type);
-    const bytes = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+    const bytes = new Uint8Array(await readBlobBytes(file.slice(0, 1024)));
     const headerCheck = validateFileHeader(bytes, detected.docType, detected.fileExtension);
     if (!headerCheck.ok) {
       showToast(headerCheck.reason ?? '所选文件校验未通过，请重新选择正确的原文档。');
       return;
     }
-    await db.pdfDocuments.update(activeDoc.id, {
+    await replaceDocumentSource(activeDoc.id, {
       pdfBlob: file,
       fileName: file.name,
       fileSizeKB: Math.max(1, Math.round(file.size / 1024)),
@@ -844,7 +695,7 @@ export function PdfStudioPage({
 
   const handleImportFile = async (file: File) => {
     const info = detectDocumentFormat(file.name, file.type);
-    const buffer = await file.arrayBuffer();
+    const buffer = await readBlobBytes(file.slice(0, 1024));
     const headerCheck = validateFileHeader(
       new Uint8Array(buffer),
       info.docType,
@@ -854,15 +705,10 @@ export function PdfStudioPage({
       throw new Error(headerCheck.reason || '文件校验未通过。');
     }
 
-    const blob = new Blob([buffer], { type: file.type || info.defaultMimeType });
-    let pageCount = 1;
-    let lockedBaseWidth = info.defaultLockedWidth;
-
-    if (info.docType === 'pdf') {
-      const proxy = await openPdfDocument(blob);
-      pageCount = proxy.numPages;
-      destroyPdfProxy(proxy);
-    }
+    const blob = file.slice(0, file.size, file.type || info.defaultMimeType);
+    const proxy = info.docType === 'pdf' ? await openPdfDocument(blob, undefined, handlePdfReadError) : null;
+    const pageCount = proxy?.numPages ?? 1;
+    const lockedBaseWidth = info.defaultLockedWidth;
 
     const now = Date.now();
     const record: PdfDocumentRecord = {
@@ -889,7 +735,14 @@ export function PdfStudioPage({
       lockedBaseWidth,
       isExperimental: info.isExperimental,
     };
-    await saveAndOpen(record);
+    if (proxy) importRef.current = { uuid: record.uuid, proxy };
+    try {
+      await saveAndOpen(record);
+    } catch (error) {
+      importRef.current = null;
+      closePdfDocument(proxy);
+      throw error;
+    }
   };
 
   const saveAndOpen = async (record: PdfDocumentRecord) => {
@@ -993,8 +846,9 @@ export function PdfStudioPage({
     }
   };
 
-  const handleAddTextBoxAt = (x: number, y: number) => {
-    if (!activeDoc) return;
+  const handleAddTextBoxAt = (x: number, y: number, page: number) => {
+    const original = annotations.pages.get(page);
+    if (!activeDoc || !original) return;
     const newEl: PageOverlayElement = {
       id: createUuid(),
       kind: 'text',
@@ -1010,7 +864,7 @@ export function PdfStudioPage({
       bgColor: 'rgba(255,255,255,0.94)',
       createdAt: Date.now(),
     };
-    commitSnapshot({ strokes, tapes, elements: [...elements, newEl] });
+    commitSnapshot({ ...original, elements: [...original.elements, newEl] }, page);
   };
 
   const handleInsertImage = async (file: File) => {
@@ -1035,20 +889,12 @@ export function PdfStudioPage({
     showToast('已插入图片，点击右上角「锁定」可防写字误拖走。');
   };
 
-  const handleUpdateElement = (id: string, patch: Partial<PageOverlayElement>) => {
-    if (!activeDoc) return;
-    const next = elements.map((el) => (el.id === id ? { ...el, ...patch } : el));
-    setElements(next);
-    if (patch.text !== undefined) {
-      if (textSaveTimerRef.current) window.clearTimeout(textSaveTimerRef.current);
-      textSaveTimerRef.current = window.setTimeout(() => {
-        void persistAnnotation(activeDoc.uuid, pageNumber, {
-          strokes,
-          tapes,
-          elements: next,
-        });
-      }, 350);
-    }
+  const handleUpdateElement = (page: number, id: string, patch: Partial<PageOverlayElement>) => {
+    const original = annotations.pages.get(page);
+    if (!original) return;
+    const next = original.elements.map(el => el.id === id ? { ...el, ...patch } : el);
+    // Dragging is transient until pointerup. Text edits are saved against their own page.
+    annotations.update(page, { ...original, elements: next }, patch.text !== undefined);
   };
 
   // 安卓系统返回键 / 侧滑手势：仅在文档页当前可见时生效，避免切页保活后截胡返回键
@@ -1063,6 +909,10 @@ export function PdfStudioPage({
         setCropRect(null);
         return true;
       }
+      if (showThumbnails) {
+        setShowThumbnails(false);
+        return true;
+      }
       if (scratchpadOpen) {
         setScratchpadOpen(false);
         return true;
@@ -1070,7 +920,7 @@ export function PdfStudioPage({
       setActiveDocUuid(null);
       return true;
     });
-  }, [isActive, activeDocUuid, shortcutHelpOpen, cropRect, scratchpadOpen]);
+  }, [isActive, activeDocUuid, shortcutHelpOpen, cropRect, scratchpadOpen, showThumbnails]);
 
   // 关闭文档或切离页面时清理临时快捷键状态
   useEffect(() => {
@@ -1081,124 +931,9 @@ export function PdfStudioPage({
     }
   }, [isActive, activeDocUuid]);
 
-  // 指针中心缩放锚点补偿：scale 提交到 DOM 后、浏览器绘制前同步回滚，彻底避免漂移或跳回左上角
-  useLayoutEffect(() => {
-    const anchor = pendingZoomAnchorRef.current;
-    if (!anchor) return;
-    const scroller = scrollContainerRef.current;
-    const stage = stageWrapperRef.current;
-    if (scroller && stage) {
-      const { dx, dy } = computeZoomScrollDelta(
-        anchor,
-        scroller.getBoundingClientRect(),
-        stage.getBoundingClientRect(),
-      );
-      applyScrollOffset(scroller, dx, dy);
-    }
-    pendingZoomAnchorRef.current = null;
-  }, [scale]);
-
-  // 非被动 wheel 监听：Ctrl/Cmd+滚轮指针中心缩放、Shift+滚轮横向滚动、普通滚轮边缘翻页
-  useEffect(() => {
-    const scroller = scrollContainerRef.current;
-    if (!scroller || !isActive || !activeDocUuid) return undefined;
-
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const currScale = scaleRef.current;
-        const nextScale = computeWheelZoomScale(currScale, e.deltaY, e.deltaMode);
-        if (nextScale !== currScale && stageWrapperRef.current) {
-          pendingZoomAnchorRef.current = computeZoomAnchor(
-            e.clientX,
-            e.clientY,
-            scroller.getBoundingClientRect(),
-            stageWrapperRef.current.getBoundingClientRect(),
-          );
-          userZoomedRef.current = true;
-          setScale(nextScale);
-        }
-        return;
-      }
-
-      if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.deltaX === 0 && e.deltaY !== 0) {
-        if (scroller.scrollWidth > scroller.clientWidth) {
-          e.preventDefault();
-          scroller.scrollLeft += resolveShiftWheelHorizontalDelta(
-            0,
-            e.deltaY,
-            e.deltaMode,
-          );
-        }
-        return;
-      }
-
-      // 普通滚轮：纵向滚动；抵达页面顶/底边后继续滚动平稳翻页
-      const panel = scroller.closest<HTMLElement>('[data-tab-panel]');
-      const scrollerCanScrollY = scroller.scrollHeight - scroller.clientHeight > 2;
-      const vScroller = scrollerCanScrollY ? scroller : panel;
-      const atTop = !vScroller || vScroller.scrollTop <= 2;
-      const atBottom =
-        !vScroller || vScroller.scrollTop + vScroller.clientHeight >= vScroller.scrollHeight - 2;
-
-      const flip = evaluateWheelPageFlip(wheelFlipStateRef.current, {
-        deltaY: e.deltaY,
-        nowMs: performance.now(),
-        atTop,
-        atBottom,
-        pageNumber: pageNumberRef.current,
-        totalPages: totalPagesRef.current,
-      });
-      wheelFlipStateRef.current = flip.nextState;
-      if (flip.direction !== 0) {
-        e.preventDefault();
-        const nextPage = Math.max(
-          1,
-          Math.min(totalPagesRef.current, pageNumberRef.current + flip.direction),
-        );
-        if (nextPage !== pageNumberRef.current) {
-          setPageNumber(nextPage);
-          if (vScroller) {
-            window.requestAnimationFrame(() => {
-              vScroller.scrollTop = flip.direction > 0 ? 0 : vScroller.scrollHeight;
-            });
-          }
-        }
-      }
-    };
-
-    const clearOuterMiddlePan = () => {
-      outerMiddlePanRef.current = null;
-    };
-    window.addEventListener('blur', clearOuterMiddlePan);
-    scroller.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      window.removeEventListener('blur', clearOuterMiddlePan);
-      scroller.removeEventListener('wheel', onWheel);
-    };
-  }, [isActive, activeDocUuid, isDocLoading, isMissingOriginalBlob]);
-
-  const zoomAroundViewportCenter = (nextScale: number) => {
-    const scroller = scrollContainerRef.current;
-    const stage = stageWrapperRef.current;
-    const clamped = Math.max(0.4, Math.min(2.6, Number(nextScale.toFixed(2))));
-    if (scroller && stage) {
-      const sr = scroller.getBoundingClientRect();
-      pendingZoomAnchorRef.current = computeZoomAnchor(
-        sr.left + sr.width / 2,
-        sr.top + sr.height / 2,
-        sr,
-        stage.getBoundingClientRect(),
-      );
-    }
-    userZoomedRef.current = true;
-    setScale(clamped);
-  };
-
   const effectiveTool: PdfToolMode = spacePanActive ? 'hand' : (stylusTempTool ?? tool);
 
   const handleShortcutAction = (action: PdfShortcutAction) => {
-    const pagesTotal = totalPagesRef.current;
     switch (action) {
       case 'tool_lasso':
         setTool('lasso');
@@ -1243,19 +978,13 @@ export function PdfStudioPage({
         handleRedo();
         break;
       case 'zoom_in':
-        zoomAroundViewportCenter(scaleRef.current + 0.15);
+        zoomAroundViewportCenter(scale + 0.15);
         break;
       case 'zoom_out':
-        zoomAroundViewportCenter(scaleRef.current - 0.15);
+        zoomAroundViewportCenter(scale - 0.15);
         break;
       case 'zoom_fit':
-        userZoomedRef.current = false;
-        setScale(
-          computeFitScaleForWidth(
-            baseSizeRef.current.width,
-            scrollContainerRef.current?.clientWidth,
-          ),
-        );
+        fitWidth();
         break;
       case 'size_decrease':
         if (effectiveTool === 'eraser') {
@@ -1275,10 +1004,10 @@ export function PdfStudioPage({
         }
         break;
       case 'prev_page':
-        setPageNumber((p) => Math.max(1, p - 1));
+        viewport.jump(Math.max(1, pageNumber - 1));
         break;
       case 'next_page':
-        setPageNumber((p) => Math.min(pagesTotal, p + 1));
+        viewport.jump(Math.min(totalPages, pageNumber + 1));
         break;
       case 'toggle_help':
         setShortcutHelpOpen((v) => !v);
@@ -1407,7 +1136,8 @@ export function PdfStudioPage({
         { length: res.pageCount },
         (_, i) => `第 ${i + 1} 页`,
       );
-      await db.pdfDocuments.update(activeDoc.id, {
+      position.current = null;
+      await replaceDocumentSource(activeDoc.id, {
         pdfBlob: res.blob,
         pageCount: res.pageCount,
         fileSizeKB: res.fileSizeKB,
@@ -1433,6 +1163,7 @@ export function PdfStudioPage({
         { length: res.pageCount },
         (_, i) => `第 ${i + 1} 页`,
       );
+      savePosition();
       await deleteNotebookPageCascade({
         docUuid: activeDoc.uuid,
         deletedPageNumber: pageNumber,
@@ -1460,21 +1191,91 @@ export function PdfStudioPage({
     );
   }
 
-  const totalPages = isPdf
-    ? Math.max(1, activeDoc.pageCount)
-    : Math.max(1, sections.length || activeDoc.pageCount);
-  totalPagesRef.current = totalPages;
-  const currentSectionLabel = isPdf
-    ? `第 ${pageNumber} 页`
-    : currentSection?.label || `第 ${pageNumber} 页`;
-  const sectionLabels = isPdf
-    ? Array.from({ length: totalPages }, (_, i) => `第 ${i + 1} 页`)
-    : sections.length > 0
-      ? sections.map((s) => s.label)
-      : activeDoc.sectionLabels ?? [`第 ${pageNumber} 页`];
+  const pageLabel = t('pdf.pageLabel', { page: pageNumber });
+  const currentSectionLabel = isPdf ? pageLabel : currentSection?.label || pageLabel;
+  const sectionLabels = sections.length > 0
+    ? sections.map(section => section.label) : activeDoc.sectionLabels ?? [pageLabel];
+
+  const renderStage = (page: number, sizeAtPage: { width: number; height: number }) => {
+    const ink = annotations.pages.get(page);
+    if (!ink) return null;
+    const { strokes, tapes, elements } = ink;
+    return (
+      <PdfCanvasStage
+        baseCanvasRef={baseCanvasRef}
+        scrollContainerRef={scrollContainerRef}
+        overlayOnly={isPdf}
+        stageWrapperRef={isPdf ? undefined : stageWrapperRef}
+        softPaperDim={softPaperDim && !isPdf}
+        customBaseLayer={
+          !isPdf && currentSection ? (
+            <DocumentBaseLayer
+              section={currentSection}
+              scale={scale}
+              baseDomRef={baseDomRef}
+              opacity={activeDoc.layerVisibility.base ? 1 : 0.08}
+            />
+          ) : undefined
+        }
+        baseWidth={sizeAtPage.width}
+        baseHeight={sizeAtPage.height}
+        scale={scale}
+        onScaleChange={isPdf ? zoomAt : setScale}
+        marginExpanded={activeDoc.marginExpansionEnabled}
+        marginRatio={activeDoc.marginRatio || 0.35}
+        tool={tool}
+        brush={brush}
+        lineStyle={lineStyle}
+        color={color}
+        size={size}
+        smoothing={smoothing}
+        pressureSensitivity={pressureSensitivity}
+        stylusBarrelAction={stylusBarrelAction}
+        isSpacePanActive={spacePanActive}
+        autoShapeEnabled={autoShapeEnabled}
+        eraserKind={eraserKind}
+        eraserSize={eraserSize}
+        eraserMode={eraserMode}
+        isActive={isActive}
+        stylusOnlyMode={stylusOnlyMode}
+        hasDetectedStylus={hasDetectedStylus}
+        betaDiagnosticsEnabled={betaDiagnosticsEnabled}
+        onDiagnosticSample={(sample) =>
+          setDiagSnapshot((prev) => updatePenDiagnosticSnapshot(prev, sample))
+        }
+        onStylusDetected={handleStylusDetected}
+        onStylusAutoSwitchToPen={() => setTool('pen')}
+        onStylusQuickToggle={handleStylusQuickToggle}
+        onStylusTempToolChange={handleStylusTempToolChange}
+        onCapacitiveTouchEvent={(ev) => {
+          if (ev.pointerType === 'pen') {
+            hasDetectedStylusRef.current = true;
+            setHasDetectedStylus(true);
+          }
+          setCapState((prev) =>
+            feedCapacitiveTouchCheck(prev, { ...ev, stylusOnlyMode }),
+          );
+        }}
+        activeLayer={activeDoc.activeLayer}
+        layerVisibility={activeDoc.layerVisibility}
+        strokes={strokes}
+        tapes={tapes}
+        elements={elements}
+        selectedStrokeIds={page === pageNumber ? selectedStrokeIds : NO_SELECTION}
+        onSelectedStrokeIdsChange={setSelectedStrokeIds}
+        onCommitStrokes={(next) => commitSnapshot({ strokes: next, tapes, elements }, page)}
+        onCommitTapes={(next) => commitSnapshot({ strokes, tapes: next, elements }, page)}
+        onUpdateElement={(id, patch) => handleUpdateElement(page, id, patch)}
+        onCommitElements={(next) => commitSnapshot({ strokes, tapes, elements: next }, page)}
+        onAddTextBoxAt={(x, y) => handleAddTextBoxAt(x, y, page)}
+        onCropComplete={setCropRect}
+      />
+    );
+  };
 
   return (
     <div className="folio-editor mx-auto flex max-w-[1600px] flex-col gap-3"
+      data-pdf-reader={isPdf || undefined}
       data-tools={fullTools ? 'full' : 'compact'}>
       {/* 顶部文档条 + 章节/工作表翻页缩放 */}
       <div className="folio-editor-header folio-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] px-3.5 py-2.5 shadow-xs">
@@ -1488,6 +1289,16 @@ export function PdfStudioPage({
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>{t('pdf.backToShelf')}</span>
           </button>
+          {book && (
+            <button type="button" aria-label={t('pdf.thumbnails')} title={t('pdf.thumbnails')}
+              aria-controls="pdf-thumbnails" aria-expanded={showThumbnails}
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${showThumbnails
+                ? 'bg-[var(--accent-container)] text-[var(--accent-on-container)]'
+                : 'bg-[var(--surface-hover)] text-[var(--text-primary)] hover:bg-[var(--surface-hover-strong)]'}`}
+              onClick={() => setShowThumbnails(open => !open)}>
+              <PanelLeft size={17} />
+            </button>
+          )}
           <span
             className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${getFormatBadgeClass(activeDocType)}`}
           >
@@ -1561,30 +1372,53 @@ export function PdfStudioPage({
             <button
               type="button"
               disabled={pageNumber <= 1}
-              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+              onClick={() => viewport.jump(Math.max(1, pageNumber - 1))}
               className="rounded-lg p-1 hover:bg-[var(--surface-hover)] disabled:opacity-35"
-              aria-label="上一页或上一工作表"
+              aria-label={t('pdf.prevPage')}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <select
-              value={pageNumber}
-              onChange={(e) => setPageNumber(Number(e.target.value))}
-              className="max-w-[160px] rounded-lg bg-transparent px-1 py-0.5 text-center font-medium text-[var(--text-primary)] focus:outline-none"
-              aria-label="切换页面或工作表"
-            >
-              {sectionLabels.map((lbl, idx) => (
-                <option key={`${lbl}-${idx}`} value={idx + 1}>
-                  {idx + 1}/{totalPages} · {lbl}
-                </option>
-              ))}
-            </select>
+            {isPdf ? (
+              <label className="inline-flex items-center gap-1 font-medium tabular-nums">
+                <input type="number" min={1} max={totalPages} key={pageNumber}
+                  defaultValue={pageNumber} aria-label={t('pdf.quickJump')}
+                  className="w-14 rounded-lg bg-[var(--surface-container)] py-1 text-center"
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                    if (event.key === 'Escape') {
+                      event.currentTarget.value = String(pageNumber);
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={event => {
+                    const next = Math.trunc(event.currentTarget.valueAsNumber);
+                    if (Number.isFinite(next) && next !== pageNumber) {
+                      viewport.jump(Math.min(totalPages, Math.max(1, next)));
+                    }
+                    event.currentTarget.value = String(pageNumber);
+                  }} />
+                <span className="pr-1 text-[var(--text-secondary)]">/ {totalPages}</span>
+              </label>
+            ) : (
+              <select
+                value={pageNumber}
+                onChange={(e) => setPageNumber(Number(e.target.value))}
+                className="max-w-[160px] rounded-lg bg-transparent px-1 py-0.5 text-center font-medium text-[var(--text-primary)] focus:outline-none"
+                aria-label="切换页面或工作表"
+              >
+                {sectionLabels.map((lbl, idx) => (
+                  <option key={`${lbl}-${idx}`} value={idx + 1}>
+                    {idx + 1}/{totalPages} · {lbl}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               disabled={pageNumber >= totalPages}
-              onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
+              onClick={() => viewport.jump(Math.min(totalPages, pageNumber + 1))}
               className="rounded-lg p-1 hover:bg-[var(--surface-hover)] disabled:opacity-35"
-              aria-label="下一页或下一工作表"
+              aria-label={t('pdf.nextPage')}
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -1608,15 +1442,7 @@ export function PdfStudioPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    userZoomedRef.current = false;
-                    setScale(
-                      computeFitScaleForWidth(
-                        baseSizeRef.current.width,
-                        scrollContainerRef.current?.clientWidth,
-                      ),
-                    );
-                  }}
+                  onClick={() => fitWidth()}
                   title={`${t('shortcuts.fitWidth')} (${zoomFitKey})`}
                   className="min-w-[44px] rounded-lg px-1 py-0.5 text-center font-medium hover:bg-[var(--surface-hover-strong)]"
                 >
@@ -1731,8 +1557,12 @@ export function PdfStudioPage({
       )}
 
       {renderError && (
-        <div className="rounded-xl border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--sem-danger-fg)]">
+        <div role="alert" className="rounded-xl border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--sem-danger-fg)]">
           {renderError}
+          {isPdf && !book && !isDocLoading && (
+            <button type="button" className="ml-2 rounded-lg px-2 py-1 font-semibold underline"
+              onClick={() => setOpenAttempt(n => n + 1)}>{t('pdf.reopen')}</button>
+          )}
         </div>
       )}
 
@@ -1804,130 +1634,28 @@ export function PdfStudioPage({
             重新选择本地原文件关联
           </button>
         </div>
-      ) : isDocLoading ? (
-        <div className="flex min-h-[55dvh] items-center justify-center gap-2 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] text-sm text-[var(--text-secondary)]">
+      ) : isDocLoading || (isPdf && !book && !renderError) ? (
+        <div role="status" className="flex min-h-56 flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--divider)] bg-[var(--surface-container)] text-sm text-[var(--text-secondary)]">
           <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-primary)]" />
-          正在按需加载解析器并锁定固定版式宽度…
+          {t('pdf.opening')}
+          <progress aria-label={t('pdf.opening')} className="h-1 w-40 accent-[var(--accent-primary)]" />
         </div>
       ) : (
-        <div className={`flex min-h-[68dvh] gap-4 ${totalPages > 1 ? 'mb-14' : ''}`}>
-          <div
-            ref={scrollContainerRef}
-            onMouseDown={(e) => {
-              if (e.button === 1) e.preventDefault();
-            }}
-            onAuxClick={(e) => {
-              if (e.button === 1) e.preventDefault();
-            }}
-            onPointerDown={(e) => {
-              if (e.pointerType === 'mouse' && (e.button === 1 || (e.buttons & 4) !== 0)) {
-                e.preventDefault();
-                outerMiddlePanRef.current = {
-                  x: e.clientX,
-                  y: e.clientY,
-                  pointerId: e.pointerId,
-                };
-              }
-            }}
-            onPointerMove={(e) => {
-              if (
-                outerMiddlePanRef.current &&
-                outerMiddlePanRef.current.pointerId === e.pointerId
-              ) {
-                applyPanDelta(
-                  scrollContainerRef.current,
-                  e.clientX - outerMiddlePanRef.current.x,
-                  e.clientY - outerMiddlePanRef.current.y,
-                );
-                outerMiddlePanRef.current = {
-                  x: e.clientX,
-                  y: e.clientY,
-                  pointerId: e.pointerId,
-                };
-              }
-            }}
-            onPointerUp={(e) => {
-              if (
-                outerMiddlePanRef.current &&
-                outerMiddlePanRef.current.pointerId === e.pointerId
-              ) {
-                outerMiddlePanRef.current = null;
-              }
-            }}
-            onPointerCancel={() => {
-              outerMiddlePanRef.current = null;
-            }}
-            className="folio-ink-scroll min-w-0 flex-1 overflow-auto rounded-3xl bg-[var(--workbench-bg)] p-3 sm:p-5"
-          >
-            <PdfCanvasStage
-              baseCanvasRef={baseCanvasRef}
-              scrollContainerRef={scrollContainerRef}
-              stageWrapperRef={stageWrapperRef}
-              softPaperDim={softPaperDim}
-              customBaseLayer={
-                !isPdf && currentSection ? (
-                  <DocumentBaseLayer
-                    section={currentSection}
-                    scale={scale}
-                    baseDomRef={baseDomRef}
-                    opacity={activeDoc.layerVisibility.base ? 1 : 0.08}
-                  />
-                ) : undefined
-              }
-              baseWidth={baseSize.width}
-              baseHeight={baseSize.height}
-              scale={scale}
-              onScaleChange={setScale}
-              marginExpanded={activeDoc.marginExpansionEnabled}
-              marginRatio={activeDoc.marginRatio || 0.35}
-              tool={tool}
-              brush={brush}
-              lineStyle={lineStyle}
-              color={color}
-              size={size}
-              smoothing={smoothing}
-              pressureSensitivity={pressureSensitivity}
-              stylusBarrelAction={stylusBarrelAction}
-              isSpacePanActive={spacePanActive}
-              autoShapeEnabled={autoShapeEnabled}
-              eraserKind={eraserKind}
-              eraserSize={eraserSize}
-              eraserMode={eraserMode}
-              isActive={isActive}
-              stylusOnlyMode={stylusOnlyMode}
-              hasDetectedStylus={hasDetectedStylus}
-              betaDiagnosticsEnabled={betaDiagnosticsEnabled}
-              onDiagnosticSample={(sample) =>
-                setDiagSnapshot((prev) => updatePenDiagnosticSnapshot(prev, sample))
-              }
-              onStylusDetected={handleStylusDetected}
-              onStylusAutoSwitchToPen={() => setTool('pen')}
-              onStylusQuickToggle={handleStylusQuickToggle}
-              onStylusTempToolChange={handleStylusTempToolChange}
-              onCapacitiveTouchEvent={(ev) => {
-                if (ev.pointerType === 'pen') {
-                  hasDetectedStylusRef.current = true;
-                  setHasDetectedStylus(true);
-                }
-                setCapState((prev) =>
-                  feedCapacitiveTouchCheck(prev, { ...ev, stylusOnlyMode }),
-                );
-              }}
-              activeLayer={activeDoc.activeLayer}
-              layerVisibility={activeDoc.layerVisibility}
-              strokes={strokes}
-              tapes={tapes}
-              elements={elements}
-              selectedStrokeIds={selectedStrokeIds}
-              onSelectedStrokeIdsChange={setSelectedStrokeIds}
-              onCommitStrokes={(next) => commitSnapshot({ strokes: next, tapes, elements })}
-              onCommitTapes={(next) => commitSnapshot({ strokes, tapes: next, elements })}
-              onUpdateElement={handleUpdateElement}
-              onCommitElements={(next) => commitSnapshot({ strokes, tapes, elements: next })}
-              onAddTextBoxAt={handleAddTextBoxAt}
-              onCropComplete={setCropRect}
+        <div className={isPdf ? 'pdf-reader-split relative flex min-h-56 flex-1 gap-3' :
+          `flex min-h-[68dvh] gap-4 ${totalPages > 1 ? 'mb-14' : ''}`}>
+          {isPdf && book ? (
+            <PdfContinuousReader
+              book={book} documentRecord={activeDoc} active={isActive}
+              scroller={scrollContainerRef} viewport={viewport} page={pageNumber}
+              scale={scale} dim={softPaperDim} marginRatio={marginRatio}
+              showThumbnails={showThumbnails} onCloseThumbnails={() => setShowThumbnails(false)}
+              onFocusPage={setPageNumber} renderStage={renderStage}
             />
-          </div>
+          ) : !isPdf && (
+            <DocumentScroller scroller={scrollContainerRef}>
+              {renderStage(pageNumber, baseSize)}
+            </DocumentScroller>
+          )}
 
           <PageScratchpadDrawer
             open={scratchpadOpen}
@@ -1959,7 +1687,7 @@ export function PdfStudioPage({
         pageNumber={pageNumber}
         totalPages={totalPages}
         currentLabel={currentSectionLabel}
-        onPageChange={(nextPage) => setPageNumber(nextPage)}
+        onPageChange={viewport.jump}
       />
 
       {/* 套索一键换笔触浮动操作条 */}

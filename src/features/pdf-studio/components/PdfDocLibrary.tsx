@@ -157,6 +157,7 @@ export function PdfDocLibrary({
   }, [documents, formatFilter, subjectFilter, tagFilter, keyword, sortKey]);
 
   const describeFailure = (err: unknown, fallback: string) => {
+    if (err instanceof Error && err.name === 'NotReadableError') return t('pdf.readError');
     if (!navigator.onLine && err instanceof TypeError) return t('offline.needReaders');
     return err instanceof Error ? err.message : fallback;
   };
@@ -395,9 +396,10 @@ export function PdfDocLibrary({
       )}
 
       {busyMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-[var(--divider-subtle)] bg-[var(--accent-container)]/45 px-4 py-3 text-sm text-[var(--accent-on-container)]">
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--divider-subtle)] bg-[var(--accent-container)]/45 px-4 py-3 text-sm text-[var(--accent-on-container)]">
           <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-primary)]" />
           {busyMsg}
+          <progress aria-label={busyMsg} className="h-1 w-full accent-[var(--accent-primary)]" />
         </div>
       )}
 

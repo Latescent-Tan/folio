@@ -80,6 +80,14 @@
 
 /* Keep WebKit's long-press callout off ink layers only. Text boxes remain editable. */
 .folio-ink-scroll { overscroll-behavior-x: contain; }
+.folio-editor[data-pdf-reader] {
+  height: calc(var(--visible-height) - var(--safe-top) - var(--floating-bottom) - 78px);
+}
+.folio-editor[data-pdf-reader] > :not(.pdf-reader-split) { flex-shrink: 0; }
+.pdf-scroll {
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+}
 .folio-ink-scroll canvas,
 .folio-scratchpad canvas {
   touch-action: none;
@@ -158,7 +166,7 @@
   .folio-editor[data-tools="compact"] .folio-tool-rail {
     display: grid;
     width: 100%;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) 1px repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 1px repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
   .folio-editor[data-tools="compact"] .folio-tool-rail > div { margin: 0; }
