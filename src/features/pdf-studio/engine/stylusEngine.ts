@@ -9,8 +9,28 @@ export const PRESSURE_SENSITIVITY_LIST: PressureSensitivity[] = [
   'firm',
 ];
 
+export const PRESSURE_CURVE_GAMMA: Record<PressureSensitivity, number> = {
+  light: 0.68,
+  standard: 0.88,
+  firm: 1.18,
+};
+
+export function getPressureCurveGamma(sensitivity: PressureSensitivity): number {
+  return PRESSURE_CURVE_GAMMA[sensitivity] ?? PRESSURE_CURVE_GAMMA.standard;
+}
+
+export type StylusBarrelAction = 'eraser' | 'hand' | 'lasso';
+
+export const STYLUS_BARREL_ACTION_LIST: StylusBarrelAction[] = [
+  'eraser',
+  'hand',
+  'lasso',
+];
+
 const LS_PRESSURE_SENSITIVITY = 'folio_pressure_sensitivity_v1';
 const DB_PRESSURE_SENSITIVITY = 'pressureSensitivity';
+const LS_STYLUS_BARREL_ACTION = 'folio_stylus_barrel_action_v1';
+const DB_STYLUS_BARREL_ACTION = 'stylusBarrelAction';
 
 export const PALM_REJECTION_GRACE_MS = 300;
 export const PALM_CONTACT_THRESHOLD_PX = 56;
@@ -59,6 +79,49 @@ export async function hydratePressureSensitivityFromDb(): Promise<PressureSensit
   return loadPressureSensitivity();
 }
 
+export function loadStylusBarrelAction(): StylusBarrelAction {
+  try {
+    const raw =
+      typeof localStorage !== 'undefined'
+        ? localStorage.getItem(LS_STYLUS_BARREL_ACTION)
+        : null;
+    if (raw === 'eraser' || raw === 'hand' || raw === 'lasso') return raw;
+  } catch {
+    // 忽略
+  }
+  return 'eraser';
+}
+
+export function persistStylusBarrelAction(action: StylusBarrelAction): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(LS_STYLUS_BARREL_ACTION, action);
+    }
+  } catch {
+    // 忽略
+  }
+  void db.appSettings.put({ key: DB_STYLUS_BARREL_ACTION, value: action }).catch(() => {});
+}
+
+export async function hydrateStylusBarrelActionFromDb(): Promise<StylusBarrelAction> {
+  try {
+    const row = await db.appSettings.get(DB_STYLUS_BARREL_ACTION);
+    if (row?.value === 'eraser' || row?.value === 'hand' || row?.value === 'lasso') {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(LS_STYLUS_BARREL_ACTION, row.value);
+        }
+      } catch {
+        // 忽略
+      }
+      return row.value;
+    }
+  } catch {
+    // 忽略
+  }
+  return loadStylusBarrelAction();
+}
+
 /**
  * 识别当前事件是否来自真实硬件压感：
  * 若本笔此前已确认过硬件压感，则即使中途短暂经过 0.500 也绝不闪退回速度模拟压感。
@@ -87,8 +150,7 @@ export function mapHardwarePressure(
   prevFiltered?: number,
 ): number {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(rawPressure) ? rawPressure : 0.5));
-  const exponent =
-    sensitivity === 'light' ? 0.68 : sensitivity === 'firm' ? 1.18 : 0.88;
+  const exponent = getPressureCurveGamma(sensitivity);
   const curved = Math.max(0.14, Math.min(1, 0.14 + 0.86 * Math.pow(clamped, exponent)));
   if (prevFiltered === undefined || !Number.isFinite(prevFiltered)) {
     return Number(curved.toFixed(4));
@@ -316,6 +378,31 @@ export function detectPointerStylusToggle(e: {
   }
   if (e.button === 2 || (e.buttons & 2) !== 0) {
     return { toggled: true, code: 'POINTER_BARREL_2' };
+  }
+  return null;
+}
+
+export interface StylusButtonOverride {
+  kind: 'tail_eraser' | 'barrel';
+  tempTool: StylusBarrelAction;
+  code: string;
+}
+
+/**
+ * 解析数位笔尾部橡皮端与笔身侧键的临时工具覆盖（松开自动切回原工具）：
+ * - 尾端橡皮擦：buttons & 32 或 button === 5 -> 固定临时橡皮擦
+ * - 笔身侧键：buttons & 2 或 button === 2 -> 按用户偏好映射（橡皮擦/抓手/套索）
+ */
+export function resolveStylusButtonOverride(
+  e: { pointerType: string; button?: number; buttons: number },
+  barrelAction: StylusBarrelAction,
+): StylusButtonOverride | null {
+  if (e.pointerType !== 'pen') return null;
+  if ((e.buttons & 32) !== 0 || e.button === 5) {
+    return { kind: 'tail_eraser', tempTool: 'eraser', code: 'POINTER_ERASER' };
+  }
+  if ((e.buttons & 2) !== 0 || e.button === 2) {
+    return { kind: 'barrel', tempTool: barrelAction, code: 'POINTER_BARREL_2' };
   }
   return null;
 }

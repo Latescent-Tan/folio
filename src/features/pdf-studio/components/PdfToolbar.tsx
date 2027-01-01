@@ -10,6 +10,7 @@ import {
   Hand,
   HelpCircle,
   ImagePlus,
+  Keyboard,
   Lasso,
   Layers,
   NotebookPen,
@@ -39,8 +40,11 @@ import {
 } from '../engine/colorSystem';
 import { ColorPickerPopover } from './ColorPickerPopover';
 import {
+  getPressureCurveGamma,
   PRESSURE_SENSITIVITY_LIST,
+  STYLUS_BARREL_ACTION_LIST,
   type PressureSensitivity,
+  type StylusBarrelAction,
 } from '../engine/stylusEngine';
 import { BRUSH_LIST } from '../engine/strokeEngine';
 import { useI18n } from '../../../i18n';
@@ -72,6 +76,9 @@ interface PdfToolbarProps {
   onSmoothingChange: (n: number) => void;
   pressureSensitivity: PressureSensitivity;
   onPressureSensitivityChange: (m: PressureSensitivity) => void;
+  stylusBarrelAction: StylusBarrelAction;
+  onStylusBarrelActionChange: (action: StylusBarrelAction) => void;
+  onOpenShortcutHelp?: () => void;
   autoShapeEnabled: boolean;
   onToggleAutoShape: (v: boolean) => void;
   eraserKind: 'precise' | 'whole';
@@ -123,13 +130,25 @@ export function PdfToolbar(props: PdfToolbarProps) {
   const isDarkTheme =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
 
-  const tools: Array<{ id: PdfToolMode; label: string; icon: typeof PenTool; hint?: string }> = [
-    { id: 'hand', label: t('pdf.toolHand'), icon: Hand, hint: t('pdf.handTipDesc') },
-    { id: 'pen', label: t('pdf.toolPen'), icon: PenTool },
-    { id: 'eraser', label: t('pdf.toolEraser'), icon: Eraser },
-    { id: 'lasso', label: t('pdf.toolLasso'), icon: Lasso },
+  const tools: Array<{
+    id: PdfToolMode;
+    label: string;
+    icon: typeof PenTool;
+    hint?: string;
+    shortcut?: string;
+  }> = [
+    {
+      id: 'hand',
+      label: t('pdf.toolHand'),
+      icon: Hand,
+      hint: t('pdf.handTipDesc'),
+      shortcut: t('shortcuts.keySpaceHold'),
+    },
+    { id: 'pen', label: t('pdf.toolPen'), icon: PenTool, shortcut: 'P' },
+    { id: 'eraser', label: t('pdf.toolEraser'), icon: Eraser, shortcut: 'E' },
+    { id: 'lasso', label: t('pdf.toolLasso'), icon: Lasso, shortcut: 'V' },
     { id: 'tape', label: t('pdf.toolTape'), icon: Bandage },
-    { id: 'text', label: t('pdf.toolText'), icon: Type },
+    { id: 'text', label: t('pdf.toolText'), icon: Type, shortcut: 'T' },
     { id: 'image', label: t('pdf.toolImage'), icon: ImagePlus },
     { id: 'ai_crop', label: t('pdf.toolAiCrop'), icon: Crop },
   ];
@@ -152,12 +171,17 @@ export function PdfToolbar(props: PdfToolbarProps) {
           {tools.map((t) => {
             const Icon = t.icon;
             const active = props.tool === t.id;
+            const titleText = t.shortcut
+              ? t.hint
+                ? `${t.label} (${t.shortcut}) — ${t.hint}`
+                : `${t.label} (${t.shortcut})`
+              : (t.hint ?? t.label);
             return (
               <button
                 key={t.id}
                 type="button"
-                title={t.hint ?? t.label}
-                aria-label={t.label}
+                title={titleText}
+                aria-label={t.shortcut ? `${t.label} (${t.shortcut})` : t.label}
                 aria-pressed={active}
                 data-secondary={!quickTools.includes(t.id) || undefined}
                 onClick={() => {
@@ -182,6 +206,18 @@ export function PdfToolbar(props: PdfToolbarProps) {
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{t.label}</span>
+                {t.shortcut && t.id !== 'hand' && (
+                  <kbd
+                    aria-hidden="true"
+                    className={`hidden rounded px-1 py-0 font-mono text-[9px] leading-tight sm:inline-block ${
+                      active
+                        ? 'bg-white/20 text-[var(--accent-on-primary)]'
+                        : 'bg-[var(--surface-container)] text-[var(--text-tertiary)]'
+                    }`}
+                  >
+                    {t.shortcut}
+                  </kbd>
+                )}
               </button>
             );
           })}
@@ -193,7 +229,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
             disabled={!props.canUndo}
             onClick={props.onUndo}
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-35"
-            title={t('common.undo')}
+            title={`${t('common.undo')} (Ctrl/Cmd+Z)`}
             aria-label={t('common.undo')}
           >
             <Undo2 className="h-4 w-4" />
@@ -203,11 +239,22 @@ export function PdfToolbar(props: PdfToolbarProps) {
             disabled={!props.canRedo}
             onClick={props.onRedo}
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-35"
-            title={t('common.redo')}
+            title={`${t('common.redo')} (Ctrl/Cmd+Shift+Z / Y)`}
             aria-label={t('common.redo')}
           >
             <Redo2 className="h-4 w-4" />
           </button>
+          {props.onOpenShortcutHelp && (
+            <button
+              type="button"
+              onClick={props.onOpenShortcutHelp}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              title={`${t('shortcuts.title')} (? / F1)`}
+              aria-label={t('shortcuts.openBtn')}
+            >
+              <Keyboard className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* 右侧功能开关 */}
@@ -446,7 +493,11 @@ export function PdfToolbar(props: PdfToolbarProps) {
                     ? 'bg-[var(--accent-container)] text-[var(--accent-on-container)] ring-1 ring-[var(--accent-primary)]/40'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--surface-base)]'
                 }`}
-                title={b.description}
+                title={
+                  b.id === 'highlighter'
+                    ? `${b.description} (H)`
+                    : `${b.description} (P)`
+                }
               >
                 {b.label}
               </button>
@@ -593,8 +644,11 @@ export function PdfToolbar(props: PdfToolbarProps) {
             />
           </label>
 
-          {/* 3 档硬件压感灵敏度 */}
-          <div className="flex items-center gap-1 rounded-full bg-[var(--surface-hover)] p-0.5 text-[11px]">
+          {/* 3 档硬件压感曲线（幂函数 gamma 映射） */}
+          <div
+            className="flex items-center gap-1 rounded-full bg-[var(--surface-hover)] p-0.5 text-[11px]"
+            title={t('stylus.pressureCurveHint')}
+          >
             <span className="px-1.5 text-[var(--text-secondary)]">
               {t('stylus.pressureLabel')}
             </span>
@@ -609,6 +663,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
                 <button
                   key={mode}
                   type="button"
+                  title={`${label} (γ=${getPressureCurveGamma(mode)})`}
                   onClick={() => props.onPressureSensitivityChange(mode)}
                   className={`rounded-full px-2 py-0.5 font-medium transition ${
                     props.pressureSensitivity === mode
@@ -622,8 +677,40 @@ export function PdfToolbar(props: PdfToolbarProps) {
             })}
           </div>
 
+          {/* 数位笔笔身侧键临时工具映射 */}
+          <div className="flex items-center gap-1 rounded-full bg-[var(--surface-hover)] p-0.5 text-[11px]">
+            <span className="px-1.5 text-[var(--text-secondary)]">
+              {t('stylus.barrelLabel')}
+            </span>
+            {STYLUS_BARREL_ACTION_LIST.map((action) => {
+              const label =
+                action === 'eraser'
+                  ? t('stylus.barrelEraser')
+                  : action === 'hand'
+                    ? t('stylus.barrelHand')
+                    : t('stylus.barrelLasso');
+              return (
+                <button
+                  key={action}
+                  type="button"
+                  onClick={() => props.onStylusBarrelActionChange(action)}
+                  className={`rounded-full px-2 py-0.5 font-medium transition ${
+                    props.stylusBarrelAction === action
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover-strong)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* 默认关闭的几何规整开关 */}
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--surface-hover)] px-2 py-1 text-[11px] text-[var(--text-secondary)]">
+          <label
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--surface-hover)] px-2 py-1 text-[11px] text-[var(--text-secondary)]"
+            title={`${t('shortcuts.toolShape')} (S)`}
+          >
             <input
               type="checkbox"
               checked={props.autoShapeEnabled}

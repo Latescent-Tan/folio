@@ -7,9 +7,9 @@ import { folioPwa } from './build/folioPwa';
 
 function readBuildVersionMetadata() {
   const root = process.cwd();
-  let pkgVersion = '1.2.0';
-  let appVersionName = '1.2.0';
-  let appVersionCode = 10;
+  let pkgVersion = '1.2.1';
+  let appVersionName = '1.2.1';
+  let appVersionCode = 12;
   let androidMinSdk = 23;
 
   try {

@@ -18,14 +18,15 @@ import {
 } from '../engine/strokeEngine';
 import {
   computePredictedTail,
-  detectPointerStylusToggle,
   extractCoalescedPointerEvents,
   getLowLatency2dContext,
   isRealHardwarePressure,
+  resolveStylusButtonOverride,
   safeReleasePointerCapture,
   safeSetPointerCapture,
   shouldRejectTouchForPalm,
   type PressureSensitivity,
+  type StylusBarrelAction,
 } from '../engine/stylusEngine';
 import {
   applyEraserSweep,
@@ -70,6 +71,7 @@ export interface DiagnosticSamplePayload {
 interface PdfCanvasStageProps {
   baseCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
   scrollContainerRef: React.MutableRefObject<HTMLDivElement | null>;
+  stageWrapperRef?: React.MutableRefObject<HTMLDivElement | null>;
   customBaseLayer?: React.ReactNode;
   baseWidth: number;
   baseHeight: number;
@@ -84,6 +86,8 @@ interface PdfCanvasStageProps {
   size: number;
   smoothing: number;
   pressureSensitivity: PressureSensitivity;
+  stylusBarrelAction?: StylusBarrelAction;
+  isSpacePanActive?: boolean;
   autoShapeEnabled: boolean;
   eraserKind: EraserKind;
   eraserSize: number;
@@ -97,6 +101,7 @@ interface PdfCanvasStageProps {
   onStylusDetected?: () => void;
   onStylusAutoSwitchToPen?: () => void;
   onStylusQuickToggle?: (keyCodeLabel: string) => void;
+  onStylusTempToolChange?: (tempTool: StylusBarrelAction | null, codeLabel?: string) => void;
   onCapacitiveTouchEvent?: (event: {
     pointerType: string;
     pressure: number;
@@ -121,9 +126,12 @@ interface PdfCanvasStageProps {
 export function PdfCanvasStage(props: PdfCanvasStageProps) {
   // 底层静态固化画布：仅承载已写完笔迹/胶带/选中框/对齐线，落笔期间绝不重绘！
   const staticCanvasRef = useRef<HTMLCanvasElement>(null);
-  // 顶层极速动态落笔层（优先 desynchronized: true）：仅画当前一笔 + 1 帧预测锋 + 悬浮笔尖
+  // 顶层极速动态落笔层（优先 desynchronized: true）：仅画当前一笔 + 1 帧预测锋
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const liveCtxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const localStageWrapperRef = useRef<HTMLDivElement | null>(null);
+  // 零重渲染 DOM 悬停光标 ref（直接更新 style.transform，绝不触发 React re-render）
+  const hoverCursorElRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
@@ -135,15 +143,11 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   const strokeHadHwPressureRef = useRef<boolean>(false);
   const tiltSumRef = useRef<{ total: number; count: number }>({ total: 0, count: 0 });
   const predictedTailRef = useRef<RawStrokePoint[]>([]);
-  const hoverCursorRef = useRef<{
-    x: number;
-    y: number;
-    color: string;
-    size: number;
-    isHighlighter: boolean;
-  } | null>(null);
   const lastTwoTimesRef = useRef<{ prevMs: number; currMs: number } | null>(null);
   const liveRafRef = useRef<number | null>(null);
+  const stylusTempToolRef = useRef<StylusBarrelAction | null>(null);
+  const stylusTempCodeRef = useRef<string | null>(null);
+  const middlePanRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
 
   // 硬件级防误触状态跟踪
   const hasSeenStylusRef = useRef<boolean>(false);
@@ -250,10 +254,13 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       scale: props.scale,
       activeStroke: activeStrokeRef.current,
       predictedTail: predictedTailRef.current,
-      hoverCursor: props.tool === 'pen' ? hoverCursorRef.current : null,
+      hoverCursor: null,
       lassoPolygon: lassoPolyRef.current,
       cropRect: cropRectRef.current,
-      eraserCursor: props.tool === 'eraser' ? eraserCursorRef.current : null,
+      eraserCursor:
+        (props.isSpacePanActive ? 'hand' : (stylusTempToolRef.current ?? props.tool)) === 'eraser'
+          ? eraserCursorRef.current
+          : null,
     });
   };
 
@@ -296,6 +303,66 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     };
   };
 
+  const hideDomHoverCursor = () => {
+    const el = hoverCursorElRef.current;
+    if (!el) return;
+    el.style.opacity = '0';
+  };
+
+  const updateDomHoverCursor = (
+    clientX: number,
+    clientY: number,
+    activeTool: PdfToolMode,
+  ) => {
+    const el = hoverCursorElRef.current;
+    const canvas = liveCanvasRef.current;
+    if (!el || !canvas) return;
+    if (activeTool !== 'pen' && activeTool !== 'eraser') {
+      el.style.opacity = '0';
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+
+    if (activeTool === 'eraser') {
+      const diameter = Math.max(8, props.eraserSize);
+      el.style.width = `${diameter}px`;
+      el.style.height = `${diameter}px`;
+      el.style.backgroundColor = 'rgba(255, 255, 255, 0.25)';
+      el.style.border = '1.5px dashed rgba(185, 28, 28, 0.85)';
+      el.style.boxShadow = '0 0 0 1px rgba(255, 255, 255, 0.55)';
+      el.style.opacity = '1';
+      el.style.transform = `translate3d(${localX - diameter / 2}px, ${localY - diameter / 2}px, 0)`;
+      return;
+    }
+
+    const diameter = Math.max(5, props.size * props.scale);
+    el.style.width = `${diameter}px`;
+    el.style.height = `${diameter}px`;
+    el.style.backgroundColor = props.color;
+    el.style.border = '1.25px solid rgba(255, 255, 255, 0.9)';
+    el.style.boxShadow = '0 0 0 1px rgba(15, 23, 42, 0.38)';
+    el.style.opacity = props.brush === 'highlighter' ? '0.42' : '0.68';
+    el.style.transform = `translate3d(${localX - diameter / 2}px, ${localY - diameter / 2}px, 0)`;
+  };
+
+  const applyStylusTempTool = (
+    next: StylusBarrelAction | null,
+    codeLabel?: string,
+  ) => {
+    const prevTool = stylusTempToolRef.current;
+    const prevCode = stylusTempCodeRef.current;
+    if (prevTool === next && prevCode === (codeLabel ?? null)) return;
+    stylusTempToolRef.current = next;
+    stylusTempCodeRef.current = codeLabel ?? null;
+    if (props.onStylusTempToolChange) {
+      props.onStylusTempToolChange(next, codeLabel);
+    } else if (next && codeLabel && props.onStylusQuickToggle) {
+      props.onStylusQuickToggle(codeLabel);
+    }
+  };
+
   const clearHoldTimer = () => {
     if (holdTimerRef.current !== null) {
       window.clearTimeout(holdTimerRef.current);
@@ -305,6 +372,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
 
   const resetTransientInteractionState = (commitInProgress = false) => {
     clearHoldTimer();
+    hideDomHoverCursor();
     const pendingStroke = activeStrokeRef.current;
     activeStrokeRef.current = null;
     activePointerIdRef.current = null;
@@ -312,7 +380,8 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     predictedTailRef.current = [];
     penActiveOrHoverRef.current = false;
     penStrokeActiveRef.current = false;
-    hoverCursorRef.current = null;
+    middlePanRef.current = null;
+    applyStylusTempTool(null);
     touchPointersRef.current.clear();
     pinchStateRef.current = null;
     singlePanLastRef.current = null;
@@ -482,31 +551,48 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const now = performance.now();
-    let effectiveTool = props.tool;
+    hideDomHoverCursor();
+
+    // 鼠标中键拖拽：直接平移画布，不打断当前所选工具
+    if (e.pointerType === 'mouse' && e.button === 1) {
+      e.preventDefault();
+      middlePanRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      setIsHandGrabbing(true);
+      safeSetPointerCapture(e.currentTarget, e.pointerId);
+      return;
+    }
+
+    let effectiveTool: PdfToolMode = props.isSpacePanActive ? 'hand' : props.tool;
 
     if (e.pointerType === 'pen') {
       hasSeenStylusRef.current = true;
       props.onStylusDetected?.();
       penActiveOrHoverRef.current = true;
       penLastEventMsRef.current = now;
-      hoverCursorRef.current = null;
-      const btnToggle = detectPointerStylusToggle(e);
-      if (btnToggle && props.onStylusQuickToggle) {
-        props.onStylusQuickToggle(btnToggle.code);
-        return;
-      }
-      if (props.onCapacitiveTouchEvent) {
-        props.onCapacitiveTouchEvent({
-          pointerType: 'pen',
-          pressure: e.pressure,
-          displacementPx: 0,
-          multiTouch: false,
-        });
-      }
-      // 真实主动触控笔落屏时，若当前停留在抓手模式，自动切入书写笔立即落墨
-      if (effectiveTool === 'hand') {
-        effectiveTool = 'pen';
-        props.onStylusAutoSwitchToPen?.();
+      const btnOverride = resolveStylusButtonOverride(
+        e,
+        props.stylusBarrelAction ?? 'eraser',
+      );
+      if (btnOverride) {
+        applyStylusTempTool(btnOverride.tempTool, btnOverride.code);
+        effectiveTool = btnOverride.tempTool;
+      } else {
+        if (stylusTempToolRef.current !== null) {
+          applyStylusTempTool(null);
+        }
+        if (props.onCapacitiveTouchEvent) {
+          props.onCapacitiveTouchEvent({
+            pointerType: 'pen',
+            pressure: e.pressure,
+            displacementPx: 0,
+            multiTouch: false,
+          });
+        }
+        // 真实主动触控笔落屏时，若当前停留在抓手模式且非按住 Space 临时平移，自动切入书写笔立即落墨
+        if (effectiveTool === 'hand' && !props.isSpacePanActive) {
+          effectiveTool = 'pen';
+          props.onStylusAutoSwitchToPen?.();
+        }
       }
     }
 
@@ -777,29 +863,57 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const now = performance.now();
 
-    // 手写笔悬浮笔尖预览（未按下 buttons === 0）
+    // 鼠标中键拖拽平移画布
+    if (middlePanRef.current && middlePanRef.current.pointerId === e.pointerId) {
+      applyPanDelta(
+        props.scrollContainerRef.current,
+        e.clientX - middlePanRef.current.x,
+        e.clientY - middlePanRef.current.y,
+      );
+      middlePanRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      return;
+    }
+
+    // 手写笔悬浮笔尖预览（未按下 buttons === 0）：使用 ref 直接更新 transform，零 React 重渲染
     if (e.pointerType === 'pen' && e.buttons === 0 && !activeStrokeRef.current) {
       hasSeenStylusRef.current = true;
       props.onStylusDetected?.();
       penActiveOrHoverRef.current = true;
       penLastEventMsRef.current = now;
-      const lp = toLogical(e.clientX, e.clientY);
-      if (props.tool === 'eraser') {
-        eraserCursorRef.current = { x: lp.x, y: lp.y, radius: props.eraserSize / 2 / props.scale };
-        hoverCursorRef.current = null;
-      } else if (props.tool === 'pen') {
-        hoverCursorRef.current = {
-          x: lp.x,
-          y: lp.y,
-          color: props.color,
-          size: props.size,
-          isHighlighter: props.brush === 'highlighter',
-        };
+      if (stylusTempToolRef.current !== null && activePointerIdRef.current === null) {
+        applyStylusTempTool(null);
       }
+      const hoverTool: PdfToolMode = props.isSpacePanActive ? 'hand' : props.tool;
+      updateDomHoverCursor(e.clientX, e.clientY, hoverTool);
       pushThrottledDiag(e.pointerType, e.pressure, 1, e.tiltX || 0, e.tiltY || 0, now);
-      scheduleLive();
       return;
     }
+
+    // 部分数位笔在悬停同时按住笔身侧键（pressure === 0 && buttons !== 0）
+    if (
+      e.pointerType === 'pen' &&
+      e.buttons !== 0 &&
+      e.pressure === 0 &&
+      activePointerIdRef.current === null &&
+      !activeStrokeRef.current
+    ) {
+      hasSeenStylusRef.current = true;
+      penActiveOrHoverRef.current = true;
+      penLastEventMsRef.current = now;
+      const btnOverride = resolveStylusButtonOverride(
+        e,
+        props.stylusBarrelAction ?? 'eraser',
+      );
+      if (btnOverride) {
+        applyStylusTempTool(btnOverride.tempTool, btnOverride.code);
+        updateDomHoverCursor(e.clientX, e.clientY, btnOverride.tempTool);
+        return;
+      }
+    }
+
+    const activeEffectiveTool: PdfToolMode = props.isSpacePanActive
+      ? 'hand'
+      : (stylusTempToolRef.current ?? props.tool);
 
     if (e.pointerType === 'pen') {
       penLastEventMsRef.current = now;
@@ -842,7 +956,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       }
     }
 
-    if (props.tool === 'hand' && !activeStrokeRef.current) {
+    if (activeEffectiveTool === 'hand' && !activeStrokeRef.current) {
       if (singlePanLastRef.current && singlePanLastRef.current.pointerId === e.pointerId) {
         applyPanDelta(
           props.scrollContainerRef.current,
@@ -861,7 +975,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
 
     const pt = toLogical(e.clientX, e.clientY);
 
-    if (props.tool === 'eraser') {
+    if (activeEffectiveTool === 'eraser') {
       const radiusLogical = props.eraserSize / 2 / props.scale;
       eraserCursorRef.current = { x: pt.x, y: pt.y, radius: radiusLogical };
       if (eraserDirtyRef.current) {
@@ -886,7 +1000,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       return;
     }
 
-    if (props.tool === 'tape' && tapeStartRef.current) {
+    if (activeEffectiveTool === 'tape' && tapeStartRef.current) {
       const s = tapeStartRef.current;
       cropRectRef.current = {
         x: Math.min(s.x, pt.x),
@@ -898,7 +1012,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       return;
     }
 
-    if (props.tool === 'ai_crop' && cropStartRef.current) {
+    if (activeEffectiveTool === 'ai_crop' && cropStartRef.current) {
       const s = cropStartRef.current;
       cropRectRef.current = {
         x: Math.min(s.x, pt.x),
@@ -910,7 +1024,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       return;
     }
 
-    if (props.tool === 'lasso') {
+    if (activeEffectiveTool === 'lasso') {
       if (lassoDragRef.current) {
         const st = lassoDragRef.current;
         if (st.mode === 'move') {
@@ -1014,6 +1128,18 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     const now = performance.now();
     safeReleasePointerCapture(e.currentTarget, e.pointerId);
 
+    if (middlePanRef.current && middlePanRef.current.pointerId === e.pointerId) {
+      middlePanRef.current = null;
+      setIsHandGrabbing(false);
+      return;
+    }
+
+    const activeEffectiveTool: PdfToolMode = props.isSpacePanActive
+      ? 'hand'
+      : (stylusTempToolRef.current ?? props.tool);
+    const shouldRestoreStylusTool =
+      e.pointerType === 'pen' && stylusTempToolRef.current !== null;
+
     if (e.pointerType === 'pen') {
       penActiveOrHoverRef.current = false;
       penStrokeActiveRef.current = false;
@@ -1051,32 +1177,36 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       }
       if (suppressUntilAllTouchUpRef.current && !activeStrokeRef.current) return;
       // 若本指针没有已开始的活动笔迹且处于抓手/手写笔优先，直接结束
-      if ((props.tool === 'hand' || props.stylusOnlyMode) && !activeStrokeRef.current) {
+      if ((activeEffectiveTool === 'hand' || props.stylusOnlyMode) && !activeStrokeRef.current) {
         activeStrokeStartMsRef.current = 0;
         return;
       }
     }
 
     if (!isMatchingActivePointer) {
+      if (shouldRestoreStylusTool) applyStylusTempTool(null);
       return;
     }
     activePointerIdRef.current = null;
 
-    if (props.tool === 'hand' && !activeStrokeRef.current) {
+    if (activeEffectiveTool === 'hand' && !activeStrokeRef.current) {
       singlePanLastRef.current = null;
       setIsHandGrabbing(false);
       activeStrokeStartMsRef.current = 0;
+      if (shouldRestoreStylusTool) applyStylusTempTool(null);
       return;
     }
     activeStrokeStartMsRef.current = 0;
 
-    if (props.tool === 'eraser' && eraserDirtyRef.current) {
+    if (activeEffectiveTool === 'eraser' && eraserDirtyRef.current) {
       const committed = eraserDirtyRef.current;
       const didChange = eraserChangedRef.current;
       eraserDirtyRef.current = null;
       eraserLastPtRef.current = null;
       eraserChangedRef.current = false;
       if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') {
+        eraserCursorRef.current = null;
+      } else if (shouldRestoreStylusTool) {
         eraserCursorRef.current = null;
       }
       scheduleLive();
@@ -1085,10 +1215,11 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       } else {
         redrawStatic();
       }
+      if (shouldRestoreStylusTool) applyStylusTempTool(null);
       return;
     }
 
-    if (props.tool === 'tape' && tapeStartRef.current) {
+    if (activeEffectiveTool === 'tape' && tapeStartRef.current) {
       const rect = cropRectRef.current;
       tapeStartRef.current = null;
       cropRectRef.current = null;
@@ -1109,10 +1240,11 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
           },
         ]);
       }
+      if (shouldRestoreStylusTool) applyStylusTempTool(null);
       return;
     }
 
-    if (props.tool === 'ai_crop' && cropStartRef.current) {
+    if (activeEffectiveTool === 'ai_crop' && cropStartRef.current) {
       const rect = cropRectRef.current;
       cropStartRef.current = null;
       cropRectRef.current = null;
@@ -1120,15 +1252,17 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       if (rect && rect.width > 20 && rect.height > 20) {
         props.onCropComplete(rect);
       }
+      if (shouldRestoreStylusTool) applyStylusTempTool(null);
       return;
     }
 
-    if (props.tool === 'lasso') {
+    if (activeEffectiveTool === 'lasso') {
       if (lassoDragRef.current) {
         const moved = eraserDirtyRef.current;
         eraserDirtyRef.current = null;
         lassoDragRef.current = null;
         if (moved) props.onCommitStrokes(moved);
+        if (shouldRestoreStylusTool) applyStylusTempTool(null);
         return;
       }
       if (lassoPolyRef.current.length >= 3) {
@@ -1138,8 +1272,11 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       }
       lassoPolyRef.current = [];
       scheduleLive();
+      if (shouldRestoreStylusTool) applyStylusTempTool(null);
       return;
     }
+
+    if (shouldRestoreStylusTool) applyStylusTempTool(null);
 
     const active = activeStrokeRef.current;
     if (!active) return;
@@ -1153,9 +1290,12 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   };
 
   const handlePointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    hideDomHoverCursor();
     if (e.pointerType === 'pen' && !penStrokeActiveRef.current) {
       penActiveOrHoverRef.current = false;
-      hoverCursorRef.current = null;
+      if (stylusTempToolRef.current !== null && activePointerIdRef.current === null) {
+        applyStylusTempTool(null);
+      }
     }
     if (eraserCursorRef.current && !eraserDirtyRef.current) {
       eraserCursorRef.current = null;
@@ -1164,6 +1304,10 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   };
 
   const handleLostPointerCapture = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (middlePanRef.current && middlePanRef.current.pointerId === e.pointerId) {
+      middlePanRef.current = null;
+      setIsHandGrabbing(false);
+    }
     if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
       touchPointersRef.current.delete(e.pointerId);
       if (touchPointersRef.current.size < 2) pinchStateRef.current = null;
@@ -1175,23 +1319,28 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     }
   };
 
+  const displayTool: PdfToolMode = props.isSpacePanActive ? 'hand' : props.tool;
   const cursorClass =
-    props.tool === 'hand'
+    displayTool === 'hand' || isHandGrabbing
       ? isHandGrabbing
         ? 'cursor-grabbing'
         : 'cursor-grab'
-      : props.tool === 'pen'
+      : displayTool === 'pen'
         ? 'cursor-crosshair'
-        : props.tool === 'eraser'
+        : displayTool === 'eraser'
           ? 'cursor-cell'
-          : props.tool === 'ai_crop' || props.tool === 'tape'
+          : displayTool === 'ai_crop' || displayTool === 'tape'
             ? 'cursor-crosshair'
-            : props.tool === 'text'
+            : displayTool === 'text'
               ? 'cursor-text'
               : 'cursor-default';
 
   return (
     <div
+      ref={(el) => {
+        localStageWrapperRef.current = el;
+        if (props.stageWrapperRef) props.stageWrapperRef.current = el;
+      }}
       className="light-paper-island relative mx-auto rounded-xl bg-[#FAF9F5] shadow-md ring-1 ring-black/10 transition-[filter] duration-200"
       style={{
         width: displayW,
@@ -1245,6 +1394,12 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         onPointerCancel={handlePointerUp}
         onLostPointerCapture={handleLostPointerCapture}
         onPointerLeave={handlePointerLeave}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
+        onAuxClick={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
         onContextMenu={(e) => e.preventDefault()}
         style={{
           width: displayW,
@@ -1256,6 +1411,19 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
           zIndex: 15,
         }}
         className={`relative block select-none ${cursorClass}`}
+      />
+
+      {/* 数位笔悬停光标（纯 DOM ref transform 更新，零 React 重渲染） */}
+      <div
+        ref={hoverCursorElRef}
+        data-testid="stylus-hover-cursor"
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 z-30 rounded-full"
+        style={{
+          opacity: 0,
+          willChange: 'transform',
+          transform: 'translate3d(-9999px, -9999px, 0)',
+        }}
       />
 
       <div className="pointer-events-none absolute top-0 right-0 bottom-0 left-0 z-20">
