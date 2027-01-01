@@ -110,6 +110,8 @@ async function readBody(response: Response, head: boolean): Promise<ArrayBuffer>
   return data.length === length ? data.buffer : data.buffer.slice(0, length);
 }
 
+const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PROPFIND', 'MKCOL']);
+
 export async function netRequest(request: unknown): Promise<FolioNetResponse> {
   if (!isRecord(request) || typeof request.url !== 'string') throw new Error('ERR_URL');
   const url = webUrl(request.url);
@@ -117,19 +119,20 @@ export async function netRequest(request: unknown): Promise<FolioNetResponse> {
     throw new Error('ERR_URL');
   }
   const { method = 'GET', timeoutMs = 15_000 } = request;
-  if (method !== 'GET' && method !== 'HEAD' && method !== 'POST' && method !== 'PUT') {
+  if (typeof method !== 'string' || !ALLOWED_METHODS.has(method)) {
     throw new Error('ERR_METHOD');
   }
+  const typedMethod = method as NonNullable<FolioNetRequestOptions['method']>;
   if (typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) ||
       timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) throw new Error('ERR_TIMEOUT');
   const headers = requestHeaders(request.headers);
-  const body = requestBody(method, request.body);
+  const body = requestBody(typedMethod, request.body);
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     // Only explicitly supported options cross IPC. Use Node fetch, independent
     // of the renderer session's cookie jar and ambient credentials.
     const response = await fetch(url, {
-      method, headers, body, signal,
+      method: typedMethod, headers, body, signal,
       credentials: 'omit',
       redirect: 'error',
     });
@@ -141,7 +144,7 @@ export async function netRequest(request: unknown): Promise<FolioNetResponse> {
       status: response.status,
       statusText: response.statusText,
       headers: responseHeaders,
-      body: await readBody(response, method === 'HEAD'),
+      body: await readBody(response, typedMethod === 'HEAD'),
     };
   } catch (error) {
     if (error instanceof ResponseTooLarge) throw new Error('ERR_SIZE');

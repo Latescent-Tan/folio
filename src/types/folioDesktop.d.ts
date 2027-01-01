@@ -1,6 +1,6 @@
 export interface FolioNetRequestOptions {
   url: string;
-  method?: 'GET' | 'HEAD' | 'PUT' | 'POST';
+  method?: 'GET' | 'HEAD' | 'PUT' | 'POST' | 'PROPFIND' | 'MKCOL';
   headers?: Record<string, string>;
   body?: ArrayBuffer | Uint8Array | string;
   timeoutMs?: number;

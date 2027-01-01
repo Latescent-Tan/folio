@@ -43,7 +43,11 @@ describe('local thumbnail storage', () => {
     const old = new Dexie(db.name);
     const oldSchema: Record<string, string> = {};
     for (const table of db.tables) {
-      if (table.name !== 'pdfThumbnails') {
+      if (
+        table.name !== 'pdfThumbnails' &&
+        table.name !== 'localSnapshots' &&
+        table.name !== 'localSnapshotPayloads'
+      ) {
         const { primKey, indexes } = table.schema;
         oldSchema[table.name] = [primKey, ...indexes].map(index => index.src).join(',');
       }
@@ -57,8 +61,10 @@ describe('local thumbnail storage', () => {
     await old.table('appSettings').add({ key: 'betaPenDiagnostics', value: true });
     old.close();
     await db.open();
-    expect(db.verno).toBe(6);
+    expect(db.verno).toBe(8);
     expect(await db.pdfThumbnails.count()).toBe(0);
+    expect(await db.localSnapshots.count()).toBe(0);
+    expect(await db.packAssets.count()).toBe(0);
     expect(await (await db.pdfDocuments.get(1))?.pdfBlob.text()).toBe('original');
     expect(await db.pdfPageAnnotations.get('a::1')).toEqual(data);
     expect(await db.pdfScratchpads.get('a::1')).toEqual(data);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
@@ -24,6 +24,7 @@ import {
   type BrushType,
   type LayerVisibility,
   type LineStyle,
+  type PackAssetRecord,
   type PageOverlayElement,
   type PaperTemplateType,
   type PdfDocumentRecord,
@@ -35,6 +36,7 @@ import type { ClassifiedAiError } from '../../services/ai/errorGuard';
 import { compressImageFile } from '../../services/image/compress';
 import { BRUSH_PRESETS } from './engine/strokeEngine';
 import { useI18n } from '../../i18n';
+import { DATA_RESTORED_EVENT } from '../../services/snapshots/snapshotService';
 import {
   hydratePressureSensitivityFromDb,
   hydrateStylusBarrelActionFromDb,
@@ -114,6 +116,7 @@ import {
 } from './services/penDiagnostics';
 
 const NO_SELECTION: string[] = [];
+const LazyPackManagerModal = lazy(() => import('../packs/PackManagerModal'));
 
 interface PdfStudioPageProps {
   isActive?: boolean;
@@ -213,6 +216,7 @@ export function PdfStudioPage({
   const [stylusTempTool, setStylusTempTool] = useState<StylusTempTool | null>(null);
   const [spacePanActive, setSpacePanActive] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const [packModalOpen, setPackModalOpen] = useState(false);
   const lastInkBrushRef = useRef<BrushType>('fountain');
   const [stylusPillMsg, setStylusPillMsg] = useState('');
   const stylusPillTimerRef = useRef<number | null>(null);
@@ -371,6 +375,33 @@ export function PdfStudioPage({
   useEffect(() => {
     onActiveDocChange?.(Boolean(activeDocUuid));
   }, [activeDocUuid, onActiveDocChange]);
+
+  // 快照或云恢复完成后，主动退出已打开的旧文档并清空撤销栈，防止继续渲染旧缓存
+  useEffect(() => {
+    const onRestored = () => {
+      if (cleanupRef.current) {
+        cleanupRef.current();
+        cleanupRef.current = null;
+      }
+      if (pptxRef.current) {
+        pptxRef.current.destroy();
+        pptxRef.current = null;
+      }
+      importRef.current = null;
+      setBook(null);
+      setSections([]);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedStrokeIds([]);
+      setRenderError('');
+      setActiveDocUuid(null);
+      setOpenAttempt((n) => n + 1);
+    };
+    window.addEventListener(DATA_RESTORED_EVENT, onRestored);
+    return () => {
+      window.removeEventListener(DATA_RESTORED_EVENT, onRestored);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -889,6 +920,33 @@ export function PdfStudioPage({
     showToast('已插入图片，点击右上角「锁定」可防写字误拖走。');
   };
 
+  const handleInsertPackSticker = async (asset: PackAssetRecord) => {
+    if (!activeDoc) return;
+    try {
+      const { rasterizeAssetToPngDataUrl } = await import('../../services/packs/rasterize');
+      const raster = await rasterizeAssetToPngDataUrl(asset, { maxLongEdge: 1200 });
+      const aspect = raster.height / Math.max(1, raster.width);
+      const w = Math.min(200, baseSize.width * 0.4);
+      const h = Math.max(48, w * aspect);
+      const newEl: PageOverlayElement = {
+        id: createUuid(),
+        kind: 'image',
+        layerId: activeDoc.activeLayer,
+        x: Math.max(20, (baseSize.width - w) / 2),
+        y: 80,
+        width: w,
+        height: h,
+        locked: false,
+        imageDataUrl: raster.dataUrl,
+        createdAt: Date.now(),
+      };
+      commitSnapshot({ strokes, tapes, elements: [...elements, newEl] });
+      showToast(t('pack.stickerInserted'));
+    } catch {
+      showToast(t('pack.err.invalid_signature'));
+    }
+  };
+
   const handleUpdateElement = (page: number, id: string, patch: Partial<PageOverlayElement>) => {
     const original = annotations.pages.get(page);
     if (!original) return;
@@ -1086,14 +1144,53 @@ export function PdfStudioPage({
     }
   };
 
+  const buildNotebookLabels = (pageCount: number, hasCover?: boolean) =>
+    Array.from({ length: pageCount }, (_, i) =>
+      hasCover && i === 0
+        ? t('pack.pageCoverLabel')
+        : t('pdf.pageLabel', { page: hasCover ? i : i + 1 }),
+    );
+
   const handleCreateNotebook = async (params: {
     title: string;
     subject: string;
     template: PaperTemplateType;
     initialPages: number;
+    templateAsset?: PackAssetRecord | null;
+    coverAsset?: PackAssetRecord | null;
   }) => {
-    const { createNotebookPdfBlob } = await import('./services/notebookGenerator');
-    const generated = await createNotebookPdfBlob(params.template, params.initialPages);
+    let generated: {
+      blob: Blob;
+      pageCount: number;
+      fileSizeKB: number;
+      sectionLabels: string[];
+    };
+    const isImageTemplate = Boolean(params.templateAsset && !params.templateAsset.builtinTemplate);
+    const hasCover = Boolean(params.coverAsset);
+    let effectiveTemplate: PaperTemplateType | undefined = isImageTemplate
+      ? undefined
+      : params.template;
+
+    if (params.templateAsset || params.coverAsset) {
+      const { createNotebookWithPackAssets } = await import('../../services/packs/rasterize');
+      const res = await createNotebookWithPackAssets({
+        baseTemplate: params.template,
+        templateAsset: params.templateAsset,
+        coverAsset: params.coverAsset,
+        initialPages: params.initialPages,
+      });
+      generated = res;
+      if (!isImageTemplate) {
+        effectiveTemplate = res.effectiveTemplate;
+      }
+    } else {
+      const { createNotebookPdfBlob } = await import('./services/notebookGenerator');
+      generated = await createNotebookPdfBlob(params.template, params.initialPages);
+    }
+
+    const templateLabel = isImageTemplate
+      ? params.templateAsset!.name
+      : getPaperTemplateLabel(effectiveTemplate);
     const now = Date.now();
     const record: PdfDocumentRecord = {
       uuid: createUuid(),
@@ -1115,27 +1212,38 @@ export function PdfStudioPage({
       fileExtension: '.pdf',
       mimeType: 'application/pdf',
       subject: params.subject,
-      tags: ['空白笔记本', getPaperTemplateLabel(params.template)],
+      tags: [t('pdf.notebookTag'), ...(templateLabel ? [templateLabel] : [])],
       lockedBaseWidth: 595,
       sectionLabels: generated.sectionLabels,
       isExperimental: false,
-      notebookTemplate: params.template,
+      ...(effectiveTemplate ? { notebookTemplate: effectiveTemplate } : {}),
+      ...(hasCover ? { hasNotebookCover: true } : {}),
+      ...(isImageTemplate
+        ? {
+            notebookTemplateIsImage: true,
+            notebookTemplateLabel: params.templateAsset!.name,
+          }
+        : {}),
     };
     await saveAndOpen(record);
   };
 
   const handleAppendNotebookPage = async () => {
-    if (!activeDoc || !activeDoc.notebookTemplate || activeDoc.id === undefined) return;
+    if (
+      !activeDoc ||
+      (!activeDoc.notebookTemplate && !activeDoc.notebookTemplateIsImage) ||
+      activeDoc.id === undefined
+    ) {
+      return;
+    }
     try {
-      const { appendNotebookPageBlob } = await import('./services/notebookGenerator');
-      const res = await appendNotebookPageBlob(
-        activeDoc.pdfBlob,
-        activeDoc.notebookTemplate,
-      );
-      const labels = Array.from(
-        { length: res.pageCount },
-        (_, i) => `第 ${i + 1} 页`,
-      );
+      const { appendNotebookPageFromPdfBlob } = await import('./services/notebookGenerator');
+      const res = await appendNotebookPageFromPdfBlob(activeDoc.pdfBlob, {
+        template: activeDoc.notebookTemplate,
+        isImageTemplate: activeDoc.notebookTemplateIsImage,
+        hasCover: activeDoc.hasNotebookCover,
+      });
+      const labels = buildNotebookLabels(res.pageCount, activeDoc.hasNotebookCover);
       position.current = null;
       await replaceDocumentSource(activeDoc.id, {
         pdfBlob: res.blob,
@@ -1147,22 +1255,27 @@ export function PdfStudioPage({
         syncStatus: 'local',
       });
       setPageNumber(res.pageCount);
-      showToast(`已新增第 ${res.pageCount} 页（${getPaperTemplateLabel(activeDoc.notebookTemplate)}）！`);
+      if (res.fallbackUsed) {
+        showToast(t('pdf.appendCoverOnlyFallback'));
+      } else {
+        const tplName = activeDoc.notebookTemplateIsImage
+          ? activeDoc.notebookTemplateLabel || t('pack.kind.template')
+          : getPaperTemplateLabel(activeDoc.notebookTemplate);
+        showToast(t('pdf.appendPageDone', { page: res.pageCount, tpl: tplName }));
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '加页失败');
+      showToast(err instanceof Error ? err.message : t('pdf.createNotebookFail'));
     }
   };
 
   const handleDeleteCurrentNotebookPage = async () => {
-    if (!activeDoc || !activeDoc.notebookTemplate) return;
+    if (!activeDoc || (!activeDoc.notebookTemplate && !activeDoc.notebookTemplateIsImage)) return;
     setConfirmDeletePage(false);
     try {
       const { removeNotebookPageBlob } = await import('./services/notebookGenerator');
       const res = await removeNotebookPageBlob(activeDoc.pdfBlob, pageNumber - 1);
-      const labels = Array.from(
-        { length: res.pageCount },
-        (_, i) => `第 ${i + 1} 页`,
-      );
+      const nextHasCover = Boolean(activeDoc.hasNotebookCover && pageNumber !== 1);
+      const labels = buildNotebookLabels(res.pageCount, nextHasCover);
       savePosition();
       await deleteNotebookPageCascade({
         docUuid: activeDoc.uuid,
@@ -1172,6 +1285,9 @@ export function PdfStudioPage({
         nextFileSizeKB: res.fileSizeKB,
         nextSectionLabels: labels,
       });
+      if (activeDoc.hasNotebookCover && pageNumber === 1 && activeDoc.id !== undefined) {
+        await db.pdfDocuments.update(activeDoc.id, { hasNotebookCover: false });
+      }
       setPageNumber((p) => Math.min(p, res.pageCount));
       showToast(`已删除第 ${pageNumber} 页，后续页面批注已自动对齐。`);
     } catch (err) {
@@ -1309,11 +1425,15 @@ export function PdfStudioPage({
               实验性预览
             </span>
           )}
-          {activeDoc.notebookTemplate && (
+          {activeDoc.notebookTemplateIsImage ? (
+            <span className="shrink-0 rounded-md bg-[var(--accent-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-on-container)] ring-1 ring-[#C7DBD4]">
+              {activeDoc.notebookTemplateLabel || t('pack.kind.template')}
+            </span>
+          ) : activeDoc.notebookTemplate ? (
             <span className="shrink-0 rounded-md bg-[var(--accent-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-on-container)] ring-1 ring-[#C7DBD4]">
               {getPaperTemplateLabel(activeDoc.notebookTemplate)}
             </span>
-          )}
+          ) : null}
           <h1 className="truncate text-sm font-semibold text-[var(--text-primary)] sm:text-base">
             {activeDoc.title}
           </h1>
@@ -1326,7 +1446,7 @@ export function PdfStudioPage({
         </div>
 
         <div id="document-controls" className="folio-secondary flex flex-wrap items-center gap-2 text-xs">
-          {activeDoc.notebookTemplate && (
+          {(activeDoc.notebookTemplate || activeDoc.notebookTemplateIsImage) && (
             <div className="inline-flex items-center gap-1">
               <button
                 type="button"
@@ -1334,7 +1454,7 @@ export function PdfStudioPage({
                 className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent-primary)]/30 bg-[var(--accent-container)] px-2.5 py-1.5 font-medium text-[var(--accent-on-container)] hover:bg-[var(--surface-hover-strong)]"
               >
                 <Plus className="h-3.5 w-3.5" />
-                加一页
+                {t('pdf.appendPageBtn')}
               </button>
               {totalPages > 1 &&
                 (confirmDeletePage ? (
@@ -1345,14 +1465,14 @@ export function PdfStudioPage({
                       onClick={() => void handleDeleteCurrentNotebookPage()}
                       className="rounded bg-[var(--sem-danger-fg)] px-1.5 py-0.5 text-[var(--surface-base)]"
                     >
-                      确认
+                      {t('common.confirm')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDeletePage(false)}
                       className="rounded border border-[var(--sem-danger-fg)]/25 bg-[var(--surface-container)] px-1.5 py-0.5"
                     >
-                      取消
+                      {t('common.cancel')}
                     </button>
                   </span>
                 ) : (
@@ -1363,7 +1483,7 @@ export function PdfStudioPage({
                     title="删除当前空白页（会同步删除该页批注）"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    删本页
+                    {t('pdf.deletePageBtn')}
                   </button>
                 ))}
             </div>
@@ -1537,6 +1657,7 @@ export function PdfStudioPage({
         onRedo={handleRedo}
         onTapeAction={handleTapeAction}
         onTriggerInsertImage={() => insertImgInputRef.current?.click()}
+        onOpenPackManager={() => setPackModalOpen(true)}
         onExportPdf={() => void handleExportPdf()}
         onExportPngSnapshot={() => void handleExportPngSnapshot()}
         isExporting={isExporting}
@@ -1544,7 +1665,7 @@ export function PdfStudioPage({
         isExperimental={activeDoc.isExperimental}
       />
 
-      {activeDoc.notebookTemplate === 'cornell' && (
+      {activeDoc.notebookTemplate === 'cornell' && !activeDoc.notebookTemplateIsImage && (
         <div className="folio-secondary rounded-xl border border-[var(--divider-subtle)] bg-[var(--accent-container)]/45 px-3.5 py-1.5 text-[11px] text-[var(--accent-on-container)]">
           康奈尔笔记分区引导：<strong>顶部淡青区</strong>写课题与日期 · <strong>左侧淡米栏</strong>写关键词/提问线索 · <strong>右侧白底横线区</strong>记课堂主体 · <strong>底部淡暖区</strong>写一句话总结。
         </div>
@@ -1742,6 +1863,18 @@ export function PdfStudioPage({
         open={shortcutHelpOpen}
         onClose={() => setShortcutHelpOpen(false)}
       />
+
+      {packModalOpen && (
+        <Suspense fallback={null}>
+          <LazyPackManagerModal
+            open={packModalOpen}
+            initialFilter="elements"
+            pickerMode="elements"
+            onPickAsset={(asset) => void handleInsertPackSticker(asset)}
+            onClose={() => setPackModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* AI 框选解读弹窗 */}
       <AiCropModal

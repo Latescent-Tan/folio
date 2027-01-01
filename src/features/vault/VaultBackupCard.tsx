@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Archive, Download, Loader2, ShieldCheck, Upload } from 'lucide-react';
+import { readBlobAsText } from '../../services/backup/blobCompat';
 import {
   importBackupPayload,
   validateBackupPayload,
@@ -75,8 +76,8 @@ export function VaultBackupCard({ onBackupChanged }: VaultBackupCardProps) {
         }),
       );
       await refreshEstimate(includeOriginalFiles);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t('backup.exportFail'));
+    } catch {
+      setErrorMsg(t('backup.exportFail'));
     } finally {
       setIsWorking(false);
     }
@@ -99,7 +100,7 @@ export function VaultBackupCard({ onBackupChanged }: VaultBackupCardProps) {
         return;
       }
 
-      const text = await file.text();
+      const text = await readBlobAsText(file);
       const parsed: unknown = JSON.parse(text);
       const checked = validateBackupPayload(parsed);
       if (!checked.valid || !checked.payload || !checked.summary) {
@@ -157,8 +158,8 @@ export function VaultBackupCard({ onBackupChanged }: VaultBackupCardProps) {
       setPendingImport(null);
       onBackupChanged();
       await refreshEstimate(includeOriginalFiles);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t('backup.importFail'));
+    } catch {
+      setErrorMsg(t('backup.importFail'));
     } finally {
       setIsWorking(false);
     }

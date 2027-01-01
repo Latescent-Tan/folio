@@ -1,3 +1,5 @@
+import { readBlobAsArrayBuffer } from '../../services/backup/blobCompat';
+
 /**
  * 轻量 S3 兼容对象存储客户端（纯 TypeScript + Web Crypto API AWS Signature V4）
  * 严禁引入 @aws-sdk/client-s3，保持 Web / Android / Electron 极致轻巧。
@@ -629,7 +631,7 @@ export async function s3PutObject(
   blob: Blob,
   objectKey = S3_BACKUP_OBJECT_KEY,
 ): Promise<S3TransportResult<ArrayBuffer>> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const bytes = new Uint8Array(await readBlobAsArrayBuffer(blob));
   const url = buildS3ObjectUrl({
     endpoint: config.endpoint,
     bucket: config.bucket,

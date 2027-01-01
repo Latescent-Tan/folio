@@ -20,6 +20,8 @@ import {
   parseAndValidateZipBundle,
 } from '../../services/sync/syncSerializer';
 import { formatSizeLabel } from '../../services/backup/zipBackupService';
+import { createCloudRestoreGuard } from '../../services/snapshots/restoreGuard';
+import { notifyDataRestored } from '../../services/snapshots/snapshotService';
 import { formatLocaleDate, useI18n, type TranslationKey } from '../../i18n';
 import {
   KNOWN_S3_ERROR_CODES,
@@ -205,8 +207,8 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
         return;
       }
       setErrorMsg(formatS3Error(objRes));
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } catch {
+      setErrorMsg(t('sync.s3.err.unexpected'));
     } finally {
       setBusyMsg('');
     }
@@ -240,8 +242,8 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
       const summary = t('sync.s3.uploadOk', { key, size: sizeText });
       await persistConfig({ ...cleaned, lastSyncAt: Date.now(), lastSyncSummary: summary }, true);
       setNotice(summary);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } catch {
+      setErrorMsg(t('sync.s3.err.unexpected'));
     } finally {
       setBusyMsg('');
     }
@@ -272,7 +274,15 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
         setErrorMsg(parsed.reason || t('sync.s3.restoreInvalid'));
         return;
       }
+      const cloudGuard = createCloudRestoreGuard();
+      try {
+        await cloudGuard.ensureProtectedOnce();
+      } catch {
+        setErrorMsg(t('snapshot.errorPreRestore'));
+        return;
+      }
       const report = await applyBundleToDatabase(parsed.bundle, restoreMode);
+      notifyDataRestored('cloud_sync');
       const summary = t('sync.s3.restoreOk', {
         mistakes: report.mistakesApplied,
         notes: report.notesApplied,
@@ -285,25 +295,30 @@ export function S3SyncCard({ onDataChanged }: S3SyncCardProps) {
       await persistConfig({ ...cleaned, lastSyncAt: Date.now(), lastSyncSummary: summary }, true);
       setNotice(`${summary}${missingTip}`);
       onDataChanged();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } catch {
+      setErrorMsg(t('sync.s3.err.unexpected'));
     } finally {
       setBusyMsg('');
     }
   };
 
   const handleDisconnect = async () => {
-    setConfig((prev) => ({
-      ...prev,
-      accessKeyId: '',
-      secretAccessKey: '',
-      lastSyncAt: undefined,
-      lastSyncSummary: undefined,
-    }));
-    await db.appSettings.delete(S3_CONFIG_SETTING_KEY);
+    setNotice('');
     setErrorMsg('');
-    setShowCorsHelp(false);
-    setNotice(t('sync.s3.disconnected'));
+    try {
+      await db.appSettings.delete(S3_CONFIG_SETTING_KEY);
+      setConfig((prev) => ({
+        ...prev,
+        accessKeyId: '',
+        secretAccessKey: '',
+        lastSyncAt: undefined,
+        lastSyncSummary: undefined,
+      }));
+      setShowCorsHelp(false);
+      setNotice(t('sync.s3.disconnected'));
+    } catch {
+      setErrorMsg(t('sync.s3.err.unexpected'));
+    }
   };
 
   const hasCredentials = Boolean(config.accessKeyId.trim() || config.secretAccessKey.trim());

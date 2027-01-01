@@ -27,6 +27,8 @@ export const LOCAL_ONLY_SETTING_KEYS = new Set<string>([
   'deviceId',
   'betaPenDiagnostics',
   'googleDriveOAuthPending',
+  'localSnapshotConfig',
+  'localSnapshotState',
 ]);
 
 export type SerializedPdfDocumentRecord = Omit<PdfDocumentRecord, 'pdfBlob'> & {
@@ -108,6 +110,7 @@ export interface SyncProviderCallResult<T = void> {
   isCorsBlocked?: boolean;
   needsAuth?: boolean;
   httpStatus?: number;
+  errorCode?: string;
 }
 
 export interface SyncProvider {
@@ -140,7 +143,7 @@ export function createDefaultSyncLocalConfig(): SyncLocalConfig {
       serverUrl: '',
       username: '',
       password: '',
-      remotePath: '/Folio',
+      remotePath: '/Folio/',
     },
   };
 }

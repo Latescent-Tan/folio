@@ -120,8 +120,11 @@ describe('V4 Core Suite', () => {
 
     const upgraded = new StudyWorkbenchDB(dbName);
     await upgraded.open();
-    expect(upgraded.verno).toBe(6);
+    expect(upgraded.verno).toBe(8);
     expect(await upgraded.pdfThumbnails.count()).toBe(0);
+    expect(await upgraded.localSnapshots.count()).toBe(0);
+    expect(await upgraded.localSnapshotPayloads.count()).toBe(0);
+    expect(await upgraded.packAssets.count()).toBe(0);
     expect((await upgraded.mistakes.where('uuid').equals('keep-m1').first())?.pitfall).toContain('上下限');
     expect((await upgraded.notes.where('uuid').equals('keep-n1').first())?.title).toBe('线代特征值要点');
     expect((await upgraded.voiceNotes.where('uuid').equals('keep-v1').first())?.title).toBe('微积分录播');

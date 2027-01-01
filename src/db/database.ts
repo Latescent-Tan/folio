@@ -3,8 +3,11 @@ import {
   createUuid,
   type AppSetting,
   type InsightCardRecord,
+  type LocalSnapshotPayloadRecord,
+  type LocalSnapshotRecord,
   type MistakeRecord,
   type OverviewCardRecord,
+  type PackAssetRecord,
   type PdfDocumentRecord,
   type PdfPageAnnotationRecord,
   type PdfScratchpadRecord,
@@ -26,6 +29,8 @@ import {
  * - v4：新增 voiceNotes（听课语音记录）与 overviewCards（可编辑信息速览图）
  * - v5：新增 insightCards（福至心灵），全部业务表统一支持软删除 tombstone 防同步复活
  * - v6：仅增加可重建的本地 PDF 缩略图表，旧表和同步格式均不变
+ * - v7：新增本机快照索引表 localSnapshots 与独立负载表 localSnapshotPayloads（绝不嵌套进备份/同步包）
+ * - v8：新增独立 .folio-pack 素材库表 packAssets（不参与备份、同步、快照与缓存清理）
  */
 export class StudyWorkbenchDB extends Dexie {
   mistakes!: Table<MistakeRecord, number>;
@@ -40,6 +45,9 @@ export class StudyWorkbenchDB extends Dexie {
   voiceNotes!: Table<VoiceNoteRecord, number>;
   overviewCards!: Table<OverviewCardRecord, number>;
   insightCards!: Table<InsightCardRecord, number>;
+  localSnapshots!: Table<LocalSnapshotRecord, string>;
+  localSnapshotPayloads!: Table<LocalSnapshotPayloadRecord, string>;
+  packAssets!: Table<PackAssetRecord, string>;
 
   constructor(dbName = 'StudyWorkbenchDB') {
     super(dbName);
@@ -179,6 +187,13 @@ export class StudyWorkbenchDB extends Dexie {
     });
     this.version(6).stores({
       pdfThumbnails: '&pageKey, docUuid, lastAccessedAt, byteSize',
+    });
+    this.version(7).stores({
+      localSnapshots: '&id, createdAt, reason',
+      localSnapshotPayloads: '&id',
+    });
+    this.version(8).stores({
+      packAssets: '&id, kind, normalizedName, createdAt, &[kind+normalizedName]',
     });
   }
 }

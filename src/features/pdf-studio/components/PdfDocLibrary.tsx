@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import {
   FilePenLine,
   FilePlus2,
   Loader2,
   NotebookPen,
+  Package,
   Search,
   Sparkles,
   Tag,
@@ -12,9 +14,13 @@ import {
 } from 'lucide-react';
 import type {
   DocumentFormatCategory,
+  PackAssetRecord,
   PaperTemplateType,
   PdfDocumentRecord,
 } from '../../../db/types';
+import type { PackPickerMode } from '../../packs/PackManagerModal';
+
+const LazyPackManagerModal = lazy(() => import('../../packs/PackManagerModal'));
 import { db, deletePdfDocumentCascade } from '../../../db/database';
 import {
   FORMAT_FILTER_OPTIONS,
@@ -64,6 +70,8 @@ interface PdfDocLibraryProps {
     subject: string;
     template: PaperTemplateType;
     initialPages: number;
+    templateAsset?: PackAssetRecord | null;
+    coverAsset?: PackAssetRecord | null;
   }) => Promise<void>;
   onOpenDocument: (doc: PdfDocumentRecord) => void;
 }
@@ -92,6 +100,21 @@ export function PdfDocLibrary({
   const [nbSubject, setNbSubject] = useState(() => t('common.defaultMath'));
   const [nbTemplate, setNbTemplate] = useState<PaperTemplateType>('cornell');
   const [nbPages, setNbPages] = useState(2);
+  const [nbTemplateAssetId, setNbTemplateAssetId] = useState('');
+  const [nbCoverAssetId, setNbCoverAssetId] = useState('');
+  const [packModalOpen, setPackModalOpen] = useState(false);
+  const [packPickerMode, setPackPickerMode] = useState<PackPickerMode>('none');
+
+  const packTemplates = useLiveQuery(
+    () => db.packAssets.where('kind').equals('template').toArray().catch(() => []),
+    [],
+    [],
+  );
+  const packCovers = useLiveQuery(
+    () => db.packAssets.where('kind').equals('cover').toArray().catch(() => []),
+    [],
+    [],
+  );
 
   useEffect(() => {
     setNbSubject((prev) => {
@@ -213,7 +236,17 @@ export function PdfDocLibrary({
 
   const handleCreateNotebookSubmit = async () => {
     setErrorMsg('');
-    const tplLabel = t(TEMPLATE_KEY_MAP[nbTemplate].label);
+    const selectedTemplateAsset = nbTemplateAssetId
+      ? packTemplates.find((a) => a.id === nbTemplateAssetId) ?? null
+      : null;
+    const selectedCoverAsset = nbCoverAssetId
+      ? packCovers.find((a) => a.id === nbCoverAssetId) ?? null
+      : null;
+    const tplLabel = selectedTemplateAsset
+      ? selectedTemplateAsset.builtinTemplate
+        ? t(TEMPLATE_KEY_MAP[selectedTemplateAsset.builtinTemplate].label)
+        : selectedTemplateAsset.name
+      : t(TEMPLATE_KEY_MAP[nbTemplate].label);
     const title =
       nbTitle.trim() ||
       t('pdf.notebookDefaultTitle', {
@@ -228,8 +261,12 @@ export function PdfDocLibrary({
         subject: nbSubject.trim() || t('common.uncategorized'),
         template: nbTemplate,
         initialPages: Math.max(1, Math.min(20, nbPages)),
+        templateAsset: selectedTemplateAsset,
+        coverAsset: selectedCoverAsset,
       });
       setNbTitle('');
+      setNbTemplateAssetId('');
+      setNbCoverAssetId('');
     } catch (err) {
       setErrorMsg(describeFailure(err, t('pdf.createNotebookFail')));
     } finally {
@@ -250,6 +287,18 @@ export function PdfDocLibrary({
         subtitle={t('pdf.heroSubtitle')}
         actions={
           <>
+              <button
+                type="button"
+                disabled={Boolean(busyMsg)}
+                onClick={() => {
+                  setPackPickerMode('none');
+                  setPackModalOpen(true);
+                }}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--surface-hover)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--surface-hover-strong)] active:scale-[0.97] disabled:opacity-60"
+              >
+                <Package className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                {t('pack.entryBtn')}
+              </button>
             <button
               type="button"
               disabled={Boolean(busyMsg)}
@@ -461,11 +510,15 @@ export function PdfDocLibrary({
                           {t('pdf.experimentalBadge')}
                         </span>
                       )}
-                      {doc.notebookTemplate && (
+                      {doc.notebookTemplateIsImage ? (
+                        <span className="rounded-md bg-[var(--accent-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-on-container)] ring-1 ring-[#C7DBD4]">
+                          {doc.notebookTemplateLabel || t('pack.kind.template')}
+                        </span>
+                      ) : doc.notebookTemplate ? (
                         <span className="rounded-md bg-[var(--accent-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-on-container)] ring-1 ring-[#C7DBD4]">
                           {t(TEMPLATE_KEY_MAP[doc.notebookTemplate].label)}
                         </span>
-                      )}
+                      ) : null}
                       {Boolean(doc.missingOriginalBlob || !doc.pdfBlob || doc.pdfBlob.size === 0) && (
                         <span className="rounded-md bg-[var(--sem-warn-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--sem-warn-fg)] ring-1 ring-[#F2D29B]">
                           {t('pdf.missingBlobBadge')}
@@ -678,6 +731,64 @@ export function PdfDocLibrary({
               <span className="text-[11px] text-[var(--text-tertiary)]">{t('pdf.initialPagesHint')}</span>
             </label>
 
+            <div className="space-y-2 rounded-xl border border-[var(--divider-subtle)] bg-[var(--surface-base)]/75 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+                  {t('pack.title')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPackPickerMode('template');
+                    setPackModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-container)] px-2.5 py-1 text-[10px] font-medium text-[var(--accent-on-container)]"
+                >
+                  <Package className="h-3 w-3" />
+                  {t('pack.manageTemplatesBtn')}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="block space-y-1 text-[11px]">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {t('pack.notebookTemplateLabel')}
+                  </span>
+                  <select
+                    value={nbTemplateAssetId}
+                    onChange={(e) => setNbTemplateAssetId(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="">{t('pack.notebookNone')}</option>
+                    {packTemplates.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1 text-[11px]">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {t('pack.notebookCoverLabel')}
+                  </span>
+                  <select
+                    value={nbCoverAssetId}
+                    onChange={(e) => setNbCoverAssetId(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="">{t('pack.notebookNone')}</option>
+                    {packCovers.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className="text-[10px] leading-relaxed text-[var(--text-tertiary)]">
+                {t('pack.notebookCoverHint')}
+              </p>
+            </div>
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -758,6 +869,20 @@ export function PdfDocLibrary({
             </div>
           </div>
         </div>
+      )}
+      {packModalOpen && (
+        <Suspense fallback={null}>
+          <LazyPackManagerModal
+            open={packModalOpen}
+            initialFilter={packPickerMode === 'none' ? 'all' : packPickerMode}
+            pickerMode={packPickerMode}
+            onPickAsset={(asset) => {
+              if (asset.kind === 'template') setNbTemplateAssetId(asset.id);
+              if (asset.kind === 'cover') setNbCoverAssetId(asset.id);
+            }}
+            onClose={() => setPackModalOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );
