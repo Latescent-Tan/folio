@@ -8,6 +8,8 @@ import {
 interface UsePdfStudioShortcutsParams {
   enabled: boolean;
   helpOpen: boolean;
+  otherModalOpen?: boolean;
+  hasSelection?: boolean;
   onAction: (action: PdfShortcutAction) => void;
   onSpacePanChange: (active: boolean) => void;
 }
@@ -40,9 +42,15 @@ export function usePdfStudioShortcuts(params: UsePdfStudioShortcutsParams): void
     const onKeyDown = (e: KeyboardEvent) => {
       const current = paramsRef.current;
       const isEditable = isEditableEventTarget(e.target);
+      const hasDomModal =
+        !current.helpOpen &&
+        typeof document !== 'undefined' &&
+        document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
       const match = resolvePdfShortcutAction(e, {
         isEditable,
         helpOpen: current.helpOpen,
+        otherModalOpen: Boolean(current.otherModalOpen || hasDomModal),
+        hasSelection: Boolean(current.hasSelection),
       });
       if (!match) return;
 
@@ -52,6 +60,16 @@ export function usePdfStudioShortcuts(params: UsePdfStudioShortcutsParams): void
           spaceActiveRef.current = true;
           current.onSpacePanChange(true);
         }
+        return;
+      }
+
+      if (match.action === 'exit_edit') {
+        const active =
+          typeof document !== 'undefined' ? document.activeElement : null;
+        if (active && typeof (active as HTMLElement).blur === 'function') {
+          (active as HTMLElement).blur();
+        }
+        current.onAction('exit_edit');
         return;
       }
 

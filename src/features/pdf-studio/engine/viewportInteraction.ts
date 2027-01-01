@@ -46,6 +46,25 @@ export function computeWheelZoomScale(
   return Number(clampedScale.toFixed(3));
 }
 
+export function computeLogicalZoomScroll(params: {
+  scrollLeft: number;
+  scrollTop: number;
+  pointerX: number;
+  pointerY: number;
+  oldZoom: number;
+  newZoom: number;
+}): { scrollLeft: number; scrollTop: number; logicalX: number; logicalY: number } {
+  const safeOldZoom = Math.max(0.01, params.oldZoom);
+  const logicalX = (params.scrollLeft + params.pointerX) / safeOldZoom;
+  const logicalY = (params.scrollTop + params.pointerY) / safeOldZoom;
+  return {
+    logicalX,
+    logicalY,
+    scrollLeft: logicalX * params.newZoom - params.pointerX,
+    scrollTop: logicalY * params.newZoom - params.pointerY,
+  };
+}
+
 export function computeZoomAnchor(
   clientX: number,
   clientY: number,

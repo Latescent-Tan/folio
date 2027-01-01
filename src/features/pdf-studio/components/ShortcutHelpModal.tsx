@@ -2,6 +2,10 @@ import { useEffect } from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { useI18n } from '../../../i18n';
 import { registerBackHandler } from '../../../platform/backHandler';
+import {
+  formatShortcutCombo,
+  isMacPlatform,
+} from '../engine/shortcuts';
 
 interface ShortcutHelpModalProps {
   open: boolean;
@@ -31,6 +35,16 @@ export function ShortcutHelpModal({ open, onClose }: ShortcutHelpModalProps) {
 
   if (!open) return null;
 
+  const isMac = isMacPlatform();
+  const undoKey = formatShortcutCombo(['Mod', 'Z'], isMac);
+  const redoKey = formatShortcutCombo(['Mod', 'Shift', 'Z'], isMac);
+  const redoAltKey = formatShortcutCombo(['Mod', 'Y'], isMac);
+  const zoomInKey = formatShortcutCombo(['Mod', '='], isMac);
+  const zoomOutKey = formatShortcutCombo(['Mod', '-'], isMac);
+  const zoomFitKey = formatShortcutCombo(['Mod', '0'], isMac);
+  const wheelZoomKey = formatShortcutCombo(['Mod', 'Wheel'], isMac);
+  const shiftWheelKey = formatShortcutCombo(['Shift', 'Wheel'], isMac);
+
   const groups: ShortcutGroup[] = [
     {
       title: t('shortcuts.groupTools'),
@@ -47,25 +61,25 @@ export function ShortcutHelpModal({ open, onClose }: ShortcutHelpModalProps) {
     {
       title: t('shortcuts.groupEdit'),
       rows: [
-        { keys: ['Ctrl/Cmd', 'Z'], label: t('shortcuts.undo') },
-        { keys: ['Ctrl/Cmd', 'Shift', 'Z'], label: t('shortcuts.redo') },
-        { keys: ['[' , ']'], label: t('shortcuts.brushSize') },
+        { keys: [undoKey], label: t('shortcuts.undo') },
+        { keys: [redoKey, redoAltKey], label: t('shortcuts.redo') },
+        { keys: ['[', ']'], label: t('shortcuts.brushSize') },
       ],
     },
     {
       title: t('shortcuts.groupView'),
       rows: [
-        { keys: ['Ctrl/Cmd', '= / -'], label: t('shortcuts.zoomInOut') },
-        { keys: ['Ctrl/Cmd', '0'], label: t('shortcuts.zoomFit') },
-        { keys: ['PageUp / ↓'], label: t('shortcuts.pageTurn') },
-        { keys: ['Ctrl/Cmd', 'Wheel'], label: t('shortcuts.wheelZoom') },
-        { keys: ['Middle Drag'], label: t('shortcuts.middlePan') },
-        { keys: ['Shift', 'Wheel'], label: t('shortcuts.shiftWheel') },
+        { keys: [zoomInKey, zoomOutKey], label: t('shortcuts.zoomInOut') },
+        { keys: [zoomFitKey], label: t('shortcuts.zoomFit') },
+        { keys: ['PageUp / Down', '← →'], label: t('shortcuts.pageTurn') },
       ],
     },
     {
       title: t('shortcuts.groupTablet'),
       rows: [
+        { keys: [wheelZoomKey], label: t('shortcuts.wheelZoom') },
+        { keys: ['Middle Drag'], label: t('shortcuts.middlePan') },
+        { keys: [shiftWheelKey], label: t('shortcuts.shiftWheel') },
         { keys: ['Side / Tail'], label: t('shortcuts.barrelMapping') },
         { keys: ['Hover'], label: t('shortcuts.hoverCursor') },
         { keys: ['?', 'F1'], label: t('shortcuts.helpToggle') },

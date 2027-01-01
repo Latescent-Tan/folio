@@ -1,10 +1,13 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import {
+  formatShortcutCombo,
   isEditableEventTarget,
+  isMacPlatform,
   resolvePdfShortcutAction,
 } from '../engine/shortcuts';
 import {
+  applyPressureCurve,
   getPressureCurveGamma,
   loadStylusBarrelAction,
   mapHardwarePressure,
@@ -13,6 +16,7 @@ import {
   resolveStylusButtonOverride,
 } from '../engine/stylusEngine';
 import {
+  computeLogicalZoomScroll,
   computeWheelZoomScale,
   computeZoomAnchor,
   computeZoomScrollDelta,
@@ -20,10 +24,22 @@ import {
   resolveShiftWheelHorizontalDelta,
 } from '../engine/viewportInteraction';
 
-describe('键盘快捷键解析与输入框防冲突', () => {
-  it('识别 input / textarea / contenteditable / role=textbox 编辑态', () => {
+describe('键盘快捷键解析、平台展示与防冲突', () => {
+  it('按操作系统准确格式化 ⌘ 与 Ctrl 组合键文案', () => {
+    expect(isMacPlatform('MacIntel')).toBe(true);
+    expect(isMacPlatform('Win32')).toBe(false);
+    expect(formatShortcutCombo(['Mod', 'Z'], true)).toBe('⌘Z');
+    expect(formatShortcutCombo(['Mod', 'Shift', 'Z'], true)).toBe('⇧⌘Z');
+    expect(formatShortcutCombo(['Mod', 'Wheel'], true)).toBe('⌘ + Wheel');
+    expect(formatShortcutCombo(['Mod', 'Z'], false)).toBe('Ctrl+Z');
+    expect(formatShortcutCombo(['Mod', 'Shift', 'Z'], false)).toBe('Ctrl+Shift+Z');
+    expect(formatShortcutCombo(['Mod', 'Wheel'], false)).toBe('Ctrl+Wheel');
+  });
+
+  it('识别 input / textarea / select / contenteditable / role=textbox 编辑态', () => {
     const input = { tagName: 'INPUT', isContentEditable: false } as unknown as EventTarget;
     const textarea = { tagName: 'TEXTAREA', isContentEditable: false } as unknown as EventTarget;
+    const select = { tagName: 'SELECT', isContentEditable: false } as unknown as EventTarget;
     const editableDiv = {
       tagName: 'DIV',
       isContentEditable: true,
@@ -41,28 +57,39 @@ describe('键盘快捷键解析与输入框防冲突', () => {
 
     expect(isEditableEventTarget(input)).toBe(true);
     expect(isEditableEventTarget(textarea)).toBe(true);
+    expect(isEditableEventTarget(select)).toBe(true);
     expect(isEditableEventTarget(editableDiv)).toBe(true);
     expect(isEditableEventTarget(childInEditable)).toBe(true);
     expect(isEditableEventTarget(canvas)).toBe(false);
+    expect(isEditableEventTarget(canvas, { fallbackActiveElement: textarea })).toBe(true);
     expect(isEditableEventTarget(null, { fallbackActiveElement: textarea })).toBe(true);
   });
 
-  it('编辑态禁用单键工具切换和 Space 平移，但放行 F1 帮助', () => {
-    for (const key of ['p', 'e', 'h', 'v', 's', 't', '[', ']', ' ', 'ArrowDown', '?']) {
+  it('编辑态仅放行 Escape 退出编辑，IME 组合态与弹窗态拦截全部画布快捷键', () => {
+    for (const key of ['p', 'e', 'h', 'v', 's', 't', '[', ']', ' ', 'ArrowLeft', '?', 'F1']) {
       expect(resolvePdfShortcutAction({ key }, { isEditable: true, helpOpen: false })).toBeNull();
     }
     expect(
-      resolvePdfShortcutAction({ key: 'F1' }, { isEditable: true, helpOpen: false }),
-    ).toEqual({ action: 'toggle_help', preventDefault: true });
-    // IME 输入法组合态不触发任何快捷键
+      resolvePdfShortcutAction({ key: 'Escape' }, { isEditable: true, helpOpen: false }),
+    ).toEqual({ action: 'exit_edit', preventDefault: false });
+    expect(
+      resolvePdfShortcutAction({ key: 'z', ctrlKey: true }, { isEditable: true, helpOpen: false }),
+    ).toBeNull();
     expect(
       resolvePdfShortcutAction({ key: 'p', isComposing: true }, { isEditable: false, helpOpen: false }),
     ).toBeNull();
+    expect(
+      resolvePdfShortcutAction({ key: 'p', keyCode: 229 }, { isEditable: false, helpOpen: false }),
+    ).toBeNull();
+    expect(
+      resolvePdfShortcutAction({ key: 'p' }, { isEditable: false, helpOpen: false, otherModalOpen: true }),
+    ).toBeNull();
   });
 
-  it('画布态正确映射所有默认单键与 Ctrl/Cmd 组合键', () => {
+  it('画布态映射默认键位、限制工具 repeat 并尊重选中对象左右键', () => {
     expect(resolvePdfShortcutAction({ key: 'v' }, { isEditable: false, helpOpen: false })?.action).toBe('tool_lasso');
     expect(resolvePdfShortcutAction({ key: 'p' }, { isEditable: false, helpOpen: false })?.action).toBe('tool_pen');
+    expect(resolvePdfShortcutAction({ key: 'p', repeat: true }, { isEditable: false, helpOpen: false })).toBeNull();
     expect(resolvePdfShortcutAction({ key: 'h' }, { isEditable: false, helpOpen: false })?.action).toBe('tool_highlighter');
     expect(resolvePdfShortcutAction({ key: 'e' }, { isEditable: false, helpOpen: false })?.action).toBe('tool_eraser');
     expect(resolvePdfShortcutAction({ key: 's' }, { isEditable: false, helpOpen: false })?.action).toBe('tool_shape');
@@ -83,18 +110,20 @@ describe('键盘快捷键解析与输入框防冲突', () => {
       preventDefault: true,
     });
 
-    expect(resolvePdfShortcutAction({ key: '[' }, { isEditable: false, helpOpen: false })?.action).toBe('size_decrease');
-    expect(resolvePdfShortcutAction({ key: ']' }, { isEditable: false, helpOpen: false })?.action).toBe('size_increase');
+    // 允许 [ / ] 按住连续微调
+    expect(resolvePdfShortcutAction({ key: '[', repeat: true }, { isEditable: false, helpOpen: false })?.action).toBe('size_decrease');
+    expect(resolvePdfShortcutAction({ key: ']', repeat: true }, { isEditable: false, helpOpen: false })?.action).toBe('size_increase');
     expect(resolvePdfShortcutAction({ key: 'PageUp' }, { isEditable: false, helpOpen: false })?.action).toBe('prev_page');
-    expect(resolvePdfShortcutAction({ key: 'ArrowRight' }, { isEditable: false, helpOpen: false })?.action).toBe('next_page');
+    expect(resolvePdfShortcutAction({ key: 'ArrowRight' }, { isEditable: false, helpOpen: false, hasSelection: false })?.action).toBe('next_page');
+    expect(resolvePdfShortcutAction({ key: 'ArrowRight' }, { isEditable: false, helpOpen: false, hasSelection: true })).toBeNull();
     expect(resolvePdfShortcutAction({ key: '?', shiftKey: true }, { isEditable: false, helpOpen: false })?.action).toBe('toggle_help');
     expect(resolvePdfShortcutAction({ key: 'Escape' }, { isEditable: false, helpOpen: true })?.action).toBe('close_help');
     expect(resolvePdfShortcutAction({ key: 'p' }, { isEditable: false, helpOpen: true })).toBeNull();
   });
 });
 
-describe('数位板侧键映射与压感 gamma 曲线', () => {
-  it('笔身侧键偏好持久化到 localStorage 并正确映射位掩码', () => {
+describe('数位板侧键映射与压感曲线 applyPressureCurve', () => {
+  it('笔身侧键偏好持久化支持 eraser / pan / lasso / none 并正确兼容历史值', () => {
     const store = new Map<string, string>();
     const prevStorage = globalThis.localStorage;
     Object.defineProperty(globalThis, 'localStorage', {
@@ -112,8 +141,12 @@ describe('数位板侧键映射与压感 gamma 曲线', () => {
     try {
       persistStylusBarrelAction('lasso');
       expect(loadStylusBarrelAction()).toBe('lasso');
-      persistStylusBarrelAction('hand');
-      expect(loadStylusBarrelAction()).toBe('hand');
+      persistStylusBarrelAction('pan');
+      expect(loadStylusBarrelAction()).toBe('pan');
+      persistStylusBarrelAction('none');
+      expect(loadStylusBarrelAction()).toBe('none');
+      store.set('folio_stylus_barrel_action_v1', 'hand');
+      expect(loadStylusBarrelAction()).toBe('pan');
     } finally {
       Object.defineProperty(globalThis, 'localStorage', {
         configurable: true,
@@ -121,14 +154,16 @@ describe('数位板侧键映射与压感 gamma 曲线', () => {
       });
     }
 
-    // 尾端橡皮擦 (buttons & 32) 固定触发临时橡皮擦
-    expect(resolveStylusButtonOverride({ pointerType: 'pen', buttons: 32 }, 'hand')).toEqual({
+    // 尾端橡皮擦 (buttons & 32 或 button === 5) 固定触发临时橡皮擦，即使侧键禁用也不影响
+    expect(resolveStylusButtonOverride({ pointerType: 'pen', buttons: 32 }, 'none')).toEqual({
       kind: 'tail_eraser',
       tempTool: 'eraser',
       code: 'POINTER_ERASER',
     });
-    // 笔身侧键 (buttons === 2 或接触+侧键 buttons === 3) 按设置映射
-    expect(resolveStylusButtonOverride({ pointerType: 'pen', buttons: 2 }, 'hand')).toEqual({
+    expect(resolveStylusButtonOverride({ pointerType: 'pen', button: 5, buttons: 0 }, 'none')?.tempTool).toBe('eraser');
+    // 笔身侧键映射
+    expect(resolveStylusButtonOverride({ pointerType: 'pen', buttons: 2 }, 'none')).toBeNull();
+    expect(resolveStylusButtonOverride({ pointerType: 'pen', buttons: 2 }, 'pan')).toEqual({
       kind: 'barrel',
       tempTool: 'hand',
       code: 'POINTER_BARREL_2',
@@ -138,21 +173,57 @@ describe('数位板侧键映射与压感 gamma 曲线', () => {
       tempTool: 'lasso',
       code: 'POINTER_BARREL_2',
     });
-    // 鼠标/触控不受数位笔映射影响
     expect(resolveStylusButtonOverride({ pointerType: 'mouse', buttons: 2 }, 'eraser')).toBeNull();
   });
 
-  it('柔和 / 标准 / 偏硬 gamma 曲线按幂函数单调分布', () => {
-    expect(getPressureCurveGamma('light')).toBe(PRESSURE_CURVE_GAMMA.light);
-    expect(getPressureCurveGamma('light')).toBeLessThan(getPressureCurveGamma('standard'));
-    expect(getPressureCurveGamma('standard')).toBeLessThan(getPressureCurveGamma('firm'));
+  it('applyPressureCurve 覆盖 soft/standard/firm 及边界值（0, 0.5, 1, 负数, >1, NaN）', () => {
+    expect(PRESSURE_CURVE_GAMMA).toEqual({ soft: 0.65, standard: 1.0, firm: 1.45 });
+    expect(getPressureCurveGamma('light')).toBe(0.65);
+    expect(getPressureCurveGamma('standard')).toBe(1.0);
+    expect(getPressureCurveGamma('firm')).toBe(1.45);
+
+    expect(applyPressureCurve(0, 'soft')).toBe(0);
+    expect(applyPressureCurve(1, 'firm')).toBe(1);
+    expect(applyPressureCurve(-0.3, 'standard')).toBe(0);
+    expect(applyPressureCurve(2.5, 'standard')).toBe(1);
+    expect(applyPressureCurve(Number.NaN, 'standard')).toBe(0.5);
+    expect(applyPressureCurve(0.5, 'standard')).toBe(0.5);
+
+    expect(applyPressureCurve(0.5, 'soft')).toBeGreaterThan(0.5);
+    expect(applyPressureCurve(0.5, 'firm')).toBeLessThan(0.5);
     expect(mapHardwarePressure(0.4, 'light')).toBeGreaterThan(mapHardwarePressure(0.4, 'standard'));
     expect(mapHardwarePressure(0.4, 'standard')).toBeGreaterThan(mapHardwarePressure(0.4, 'firm'));
   });
 });
 
 describe('鼠标与触控板指针中心缩放、横向滚动与边缘翻页', () => {
-  it('Ctrl/Cmd + 滚轮缩放以鼠标指针为中心准确补偿且不漂移', () => {
+  it('computeLogicalZoomScroll 验证缩放前后光标下逻辑坐标完全一致', () => {
+    const oldZoom = 1.0;
+    const newZoom = 1.4;
+    const scrollLeft = 120;
+    const scrollTop = 260;
+    const pointerX = 320;
+    const pointerY = 200;
+
+    const res = computeLogicalZoomScroll({
+      scrollLeft,
+      scrollTop,
+      pointerX,
+      pointerY,
+      oldZoom,
+      newZoom,
+    });
+    expect((res.scrollLeft + pointerX) / newZoom).toBeCloseTo(
+      (scrollLeft + pointerX) / oldZoom,
+      5,
+    );
+    expect((res.scrollTop + pointerY) / newZoom).toBeCloseTo(
+      (scrollTop + pointerY) / oldZoom,
+      5,
+    );
+  });
+
+  it('Ctrl/Cmd + 滚轮缩放与锚点补偿不漂移', () => {
     const nextScale = computeWheelZoomScale(1.0, -100);
     expect(nextScale).toBeGreaterThan(1.0);
     expect(computeWheelZoomScale(1.0, 100)).toBeLessThan(1.0);
@@ -172,31 +243,26 @@ describe('鼠标与触控板指针中心缩放、横向滚动与边缘翻页', (
       height: stageBefore.height * nextScale,
     };
     const { dx, dy } = computeZoomScrollDelta(anchor, scrollerRect, stageAfter);
-    const shiftedLeft = stageAfter.left - dx;
-    const shiftedTop = stageAfter.top - dy;
-    const anchorScreenX = shiftedLeft + anchor.ratioX * stageAfter.width;
-    const anchorScreenY = shiftedTop + anchor.ratioY * stageAfter.height;
-    expect(anchorScreenX).toBeCloseTo(pointerX, 5);
-    expect(anchorScreenY).toBeCloseTo(pointerY, 5);
+    expect(stageAfter.left - dx + anchor.ratioX * stageAfter.width).toBeCloseTo(pointerX, 5);
+    expect(stageAfter.top - dy + anchor.ratioY * stageAfter.height).toBeCloseTo(pointerY, 5);
   });
 
-  it('Shift + 滚轮兼容 Windows deltaY 与 macOS deltaX 横向滚动', () => {
+  it('Shift + 滚轮与普通滚轮边缘翻页阈值/冷却正常', () => {
     expect(resolveShiftWheelHorizontalDelta(0, 120)).toBe(120);
     expect(resolveShiftWheelHorizontalDelta(-80, 0)).toBe(-80);
     expect(resolveShiftWheelHorizontalDelta(0, 3, 1)).toBe(96);
-  });
 
-  it('普通滚轮仅在顶/底边界且达阈值与冷却时间后翻页', () => {
     const init = { accDelta: 0, lastEventMs: 0, lastFlipMs: 0 };
-    const mid = evaluateWheelPageFlip(init, {
-      deltaY: 120,
-      nowMs: 500,
-      atTop: false,
-      atBottom: false,
-      pageNumber: 1,
-      totalPages: 5,
-    });
-    expect(mid.direction).toBe(0);
+    expect(
+      evaluateWheelPageFlip(init, {
+        deltaY: 120,
+        nowMs: 500,
+        atTop: false,
+        atBottom: false,
+        pageNumber: 1,
+        totalPages: 5,
+      }).direction,
+    ).toBe(0);
 
     const next = evaluateWheelPageFlip(init, {
       deltaY: 60,
@@ -207,27 +273,25 @@ describe('鼠标与触控板指针中心缩放、横向滚动与边缘翻页', (
       totalPages: 5,
     });
     expect(next.direction).toBe(1);
-
-    // 冷却期内防连翻
-    const cooling = evaluateWheelPageFlip(next.nextState, {
-      deltaY: 60,
-      nowMs: 600,
-      atTop: false,
-      atBottom: true,
-      pageNumber: 2,
-      totalPages: 5,
-    });
-    expect(cooling.direction).toBe(0);
-
-    // 顶部上滚翻回上一页
-    const prev = evaluateWheelPageFlip(next.nextState, {
-      deltaY: -60,
-      nowMs: 1000,
-      atTop: true,
-      atBottom: false,
-      pageNumber: 2,
-      totalPages: 5,
-    });
-    expect(prev.direction).toBe(-1);
+    expect(
+      evaluateWheelPageFlip(next.nextState, {
+        deltaY: 60,
+        nowMs: 600,
+        atTop: false,
+        atBottom: true,
+        pageNumber: 2,
+        totalPages: 5,
+      }).direction,
+    ).toBe(0);
+    expect(
+      evaluateWheelPageFlip(next.nextState, {
+        deltaY: -60,
+        nowMs: 1000,
+        atTop: true,
+        atBottom: false,
+        pageNumber: 2,
+        totalPages: 5,
+      }).direction,
+    ).toBe(-1);
   });
 });

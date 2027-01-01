@@ -1,7 +1,7 @@
 /**
  * 文档批注中心键盘快捷键纯逻辑：
- * - 严格隔离 <input>/<textarea>/[contenteditable] 等输入态，避免打字误切工具
- * - 兼容 Windows (Ctrl) 与 macOS (Cmd)，以及 WebView 70+ / Electron 环境
+ * - 严格隔离 <input>/<textarea>/<select>/[contenteditable] 及 IME 输入法组合态
+ * - 兼容 macOS (⌘ / ⇧) 与 Windows / Linux (Ctrl / Shift) 展示与匹配
  */
 
 export type PdfShortcutAction =
@@ -23,6 +23,7 @@ export type PdfShortcutAction =
   | 'next_page'
   | 'toggle_help'
   | 'close_help'
+  | 'exit_edit'
   | 'prevent_save';
 
 export interface KeyboardEventLike {
@@ -32,6 +33,7 @@ export interface KeyboardEventLike {
   metaKey?: boolean;
   shiftKey?: boolean;
   altKey?: boolean;
+  repeat?: boolean;
   isComposing?: boolean;
   keyCode?: number;
 }
@@ -42,6 +44,41 @@ export interface EditableCheckOptions {
 
 const EDITABLE_SELECTOR =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="textbox"]';
+
+export function isMacPlatform(platformOrUa?: string): boolean {
+  if (typeof platformOrUa === 'string') {
+    return /mac|iphone|ipad|ipod/i.test(platformOrUa);
+  }
+  if (typeof navigator === 'undefined') return false;
+  const candidate = navigator.platform || navigator.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(candidate);
+}
+
+export function getModKeyLabel(isMac: boolean): string {
+  return isMac ? '⌘' : 'Ctrl';
+}
+
+export function formatShortcutCombo(parts: string[], isMac: boolean): string {
+  const ordered = isMac
+    ? [
+        ...parts.filter((p) => p === 'Shift'),
+        ...parts.filter((p) => p === 'Mod'),
+        ...parts.filter((p) => p !== 'Shift' && p !== 'Mod'),
+      ]
+    : parts;
+  const mapped = ordered.map((part) => {
+    if (part === 'Mod') return getModKeyLabel(isMac);
+    if (part === 'Shift') return isMac ? '⇧' : 'Shift';
+    return part;
+  });
+  if (isMac) {
+    const hasLongToken = mapped.some(
+      (token) => token.length > 1 && token !== '⌘' && token !== '⇧',
+    );
+    return hasLongToken ? mapped.join(' + ') : mapped.join('');
+  }
+  return mapped.join('+');
+}
 
 function isElementEditable(el: unknown): boolean {
   if (!el || typeof el !== 'object') return false;
@@ -88,6 +125,7 @@ export function isEditableEventTarget(
         : null;
   if (
     target === null ||
+    isElementEditable(fallback) ||
     (typeof document !== 'undefined' && target === document) ||
     (typeof window !== 'undefined' && target === window)
   ) {
@@ -98,18 +136,25 @@ export function isEditableEventTarget(
 
 export function resolvePdfShortcutAction(
   e: KeyboardEventLike,
-  opts: { isEditable: boolean; helpOpen: boolean },
+  opts: {
+    isEditable: boolean;
+    helpOpen: boolean;
+    otherModalOpen?: boolean;
+    hasSelection?: boolean;
+  },
 ): { action: PdfShortcutAction; preventDefault: boolean } | null {
   if (e.isComposing || e.keyCode === 229) return null;
 
   const mod = Boolean(e.ctrlKey || e.metaKey);
   const alt = Boolean(e.altKey);
   const shift = Boolean(e.shiftKey);
+  const repeat = Boolean(e.repeat);
   const key = e.key;
   const keyLower = key.toLowerCase();
   const code = e.code ?? '';
 
   if (opts.helpOpen) {
+    if (repeat) return null;
     if (
       key === 'Escape' ||
       (!mod && !alt && key === 'F1') ||
@@ -120,18 +165,22 @@ export function resolvePdfShortcutAction(
     return null;
   }
 
+  if (opts.otherModalOpen) {
+    return null;
+  }
+
   if (opts.isEditable) {
-    // 输入框/文本框编辑态仅放行 F1 帮助，绝不抢占打字键或原生 Ctrl/Cmd+Z/Y/C/V/A
-    if (!mod && !alt && key === 'F1') {
-      return { action: 'toggle_help', preventDefault: true };
+    // 编辑态仅放行 Escape 退出当前编辑，其余全部禁用并保留原生 Ctrl/Cmd+Z/Y/A/C/V
+    if (!mod && !alt && !repeat && key === 'Escape') {
+      return { action: 'exit_edit', preventDefault: false };
     }
     return null;
   }
 
-  if (!mod && !alt && key === 'F1') {
+  if (!mod && !alt && !repeat && key === 'F1') {
     return { action: 'toggle_help', preventDefault: true };
   }
-  if (!mod && !alt && (key === '?' || (shift && key === '/'))) {
+  if (!mod && !alt && !repeat && (key === '?' || (shift && key === '/'))) {
     return { action: 'toggle_help', preventDefault: true };
   }
 
@@ -162,23 +211,33 @@ export function resolvePdfShortcutAction(
       return { action: 'hand_pan_hold', preventDefault: true };
     }
     if (!shift) {
-      if (keyLower === 'v') return { action: 'tool_lasso', preventDefault: false };
-      if (keyLower === 'p') return { action: 'tool_pen', preventDefault: false };
-      if (keyLower === 'h') return { action: 'tool_highlighter', preventDefault: false };
-      if (keyLower === 'e') return { action: 'tool_eraser', preventDefault: false };
-      if (keyLower === 's') return { action: 'tool_shape', preventDefault: false };
-      if (keyLower === 't') return { action: 'tool_text', preventDefault: false };
+      if (!repeat) {
+        if (keyLower === 'v') return { action: 'tool_lasso', preventDefault: false };
+        if (keyLower === 'p') return { action: 'tool_pen', preventDefault: false };
+        if (keyLower === 'h') return { action: 'tool_highlighter', preventDefault: false };
+        if (keyLower === 'e') return { action: 'tool_eraser', preventDefault: false };
+        if (keyLower === 's') return { action: 'tool_shape', preventDefault: false };
+        if (keyLower === 't') return { action: 'tool_text', preventDefault: false };
+      }
       if (key === '[' || code === 'BracketLeft') {
         return { action: 'size_decrease', preventDefault: true };
       }
       if (key === ']' || code === 'BracketRight') {
         return { action: 'size_increase', preventDefault: true };
       }
-      if (key === 'PageUp' || key === 'ArrowLeft' || key === 'ArrowUp') {
+      if (key === 'PageUp') {
         return { action: 'prev_page', preventDefault: true };
       }
-      if (key === 'PageDown' || key === 'ArrowRight' || key === 'ArrowDown') {
+      if (key === 'PageDown') {
         return { action: 'next_page', preventDefault: true };
+      }
+      if (!opts.hasSelection) {
+        if (key === 'ArrowLeft') {
+          return { action: 'prev_page', preventDefault: true };
+        }
+        if (key === 'ArrowRight') {
+          return { action: 'next_page', preventDefault: true };
+        }
       }
     }
   }

@@ -27,6 +27,7 @@ import {
   shouldRejectTouchForPalm,
   type PressureSensitivity,
   type StylusBarrelAction,
+  type StylusTempTool,
 } from '../engine/stylusEngine';
 import {
   applyEraserSweep,
@@ -101,7 +102,7 @@ interface PdfCanvasStageProps {
   onStylusDetected?: () => void;
   onStylusAutoSwitchToPen?: () => void;
   onStylusQuickToggle?: (keyCodeLabel: string) => void;
-  onStylusTempToolChange?: (tempTool: StylusBarrelAction | null, codeLabel?: string) => void;
+  onStylusTempToolChange?: (tempTool: StylusTempTool | null, codeLabel?: string) => void;
   onCapacitiveTouchEvent?: (event: {
     pointerType: string;
     pressure: number;
@@ -145,7 +146,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   const predictedTailRef = useRef<RawStrokePoint[]>([]);
   const lastTwoTimesRef = useRef<{ prevMs: number; currMs: number } | null>(null);
   const liveRafRef = useRef<number | null>(null);
-  const stylusTempToolRef = useRef<StylusBarrelAction | null>(null);
+  const stylusTempToolRef = useRef<StylusTempTool | null>(null);
   const stylusTempCodeRef = useRef<string | null>(null);
   const middlePanRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
 
@@ -337,18 +338,18 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       return;
     }
 
-    const diameter = Math.max(5, props.size * props.scale);
+    const diameter = Math.max(4, props.size * props.scale);
     el.style.width = `${diameter}px`;
     el.style.height = `${diameter}px`;
-    el.style.backgroundColor = props.color;
-    el.style.border = '1.25px solid rgba(255, 255, 255, 0.9)';
-    el.style.boxShadow = '0 0 0 1px rgba(15, 23, 42, 0.38)';
-    el.style.opacity = props.brush === 'highlighter' ? '0.42' : '0.68';
+    el.style.backgroundColor = props.brush === 'highlighter' ? props.color : 'rgba(255, 255, 255, 0.14)';
+    el.style.border = `1.5px solid ${props.color}`;
+    el.style.boxShadow = '0 0 0 1px rgba(255, 255, 255, 0.78)';
+    el.style.opacity = props.brush === 'highlighter' ? '0.45' : '0.9';
     el.style.transform = `translate3d(${localX - diameter / 2}px, ${localY - diameter / 2}px, 0)`;
   };
 
   const applyStylusTempTool = (
-    next: StylusBarrelAction | null,
+    next: StylusTempTool | null,
     codeLabel?: string,
   ) => {
     const prevTool = stylusTempToolRef.current;
@@ -434,8 +435,11 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     if (!penStrokeActiveRef.current) {
       penActiveOrHoverRef.current = false;
     }
+    if (props.isSpacePanActive || props.tool === 'hand') {
+      hideDomHoverCursor();
+    }
     setIsHandGrabbing(false);
-  }, [props.tool, props.stylusOnlyMode]);
+  }, [props.tool, props.stylusOnlyMode, props.isSpacePanActive]);
 
   // 全局兜底监听（冒泡阶段，确保在 React 画布 onPointerUp 之后执行）：
   // 捕获划出画布的 pointerup/pointercancel 与切后台 blur/visibilitychange
@@ -553,8 +557,8 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     const now = performance.now();
     hideDomHoverCursor();
 
-    // 鼠标中键拖拽：直接平移画布，不打断当前所选工具
-    if (e.pointerType === 'mouse' && e.button === 1) {
+    // 鼠标中键拖拽：直接平移画布（同时识别 button === 1 与 buttons & 4），不打断当前所选工具
+    if (e.pointerType === 'mouse' && (e.button === 1 || (e.buttons & 4) !== 0)) {
       e.preventDefault();
       middlePanRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
       setIsHandGrabbing(true);
@@ -862,6 +866,11 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const now = performance.now();
+
+    // 切换到非 pen 输入时立即隐藏悬停光标
+    if (e.pointerType !== 'pen') {
+      hideDomHoverCursor();
+    }
 
     // 鼠标中键拖拽平移画布
     if (middlePanRef.current && middlePanRef.current.pointerId === e.pointerId) {
@@ -1340,6 +1349,9 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       ref={(el) => {
         localStageWrapperRef.current = el;
         if (props.stageWrapperRef) props.stageWrapperRef.current = el;
+      }}
+      onContextMenu={(e) => {
+        if (stylusTempToolRef.current !== null) e.preventDefault();
       }}
       className="light-paper-island relative mx-auto rounded-xl bg-[#FAF9F5] shadow-md ring-1 ring-black/10 transition-[filter] duration-200"
       style={{

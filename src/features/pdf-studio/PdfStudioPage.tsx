@@ -46,6 +46,7 @@ import {
   persistStylusBarrelAction,
   type PressureSensitivity,
   type StylusBarrelAction,
+  type StylusTempTool,
 } from './engine/stylusEngine';
 import {
   applyScrollOffset,
@@ -58,7 +59,11 @@ import {
   type ZoomAnchor,
 } from './engine/viewportInteraction';
 import { usePdfStudioShortcuts } from './hooks/usePdfStudioShortcuts';
-import type { PdfShortcutAction } from './engine/shortcuts';
+import {
+  formatShortcutCombo,
+  isMacPlatform,
+  type PdfShortcutAction,
+} from './engine/shortcuts';
 import { applyPanDelta } from './engine/gestureController';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import {
@@ -211,7 +216,7 @@ export function PdfStudioPage({
   const [stylusBarrelAction, setStylusBarrelAction] = useState<StylusBarrelAction>(() =>
     loadStylusBarrelAction(),
   );
-  const [stylusTempTool, setStylusTempTool] = useState<StylusBarrelAction | null>(null);
+  const [stylusTempTool, setStylusTempTool] = useState<StylusTempTool | null>(null);
   const [spacePanActive, setSpacePanActive] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const lastInkBrushRef = useRef<BrushType>('fountain');
@@ -240,7 +245,7 @@ export function PdfStudioPage({
   };
 
   const handleStylusTempToolChange = (
-    nextTemp: StylusBarrelAction | null,
+    nextTemp: StylusTempTool | null,
     codeLabel?: string,
   ) => {
     setStylusTempTool(nextTemp);
@@ -1116,11 +1121,11 @@ export function PdfStudioPage({
         return;
       }
 
-      if (e.shiftKey) {
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.deltaX === 0 && e.deltaY !== 0) {
         if (scroller.scrollWidth > scroller.clientWidth) {
           e.preventDefault();
           scroller.scrollLeft += resolveShiftWheelHorizontalDelta(
-            e.deltaX,
+            0,
             e.deltaY,
             e.deltaMode,
           );
@@ -1162,11 +1167,33 @@ export function PdfStudioPage({
       }
     };
 
+    const clearOuterMiddlePan = () => {
+      outerMiddlePanRef.current = null;
+    };
+    window.addEventListener('blur', clearOuterMiddlePan);
     scroller.addEventListener('wheel', onWheel, { passive: false });
     return () => {
+      window.removeEventListener('blur', clearOuterMiddlePan);
       scroller.removeEventListener('wheel', onWheel);
     };
   }, [isActive, activeDocUuid, isDocLoading, isMissingOriginalBlob]);
+
+  const zoomAroundViewportCenter = (nextScale: number) => {
+    const scroller = scrollContainerRef.current;
+    const stage = stageWrapperRef.current;
+    const clamped = Math.max(0.4, Math.min(2.6, Number(nextScale.toFixed(2))));
+    if (scroller && stage) {
+      const sr = scroller.getBoundingClientRect();
+      pendingZoomAnchorRef.current = computeZoomAnchor(
+        sr.left + sr.width / 2,
+        sr.top + sr.height / 2,
+        sr,
+        stage.getBoundingClientRect(),
+      );
+    }
+    userZoomedRef.current = true;
+    setScale(clamped);
+  };
 
   const effectiveTool: PdfToolMode = spacePanActive ? 'hand' : (stylusTempTool ?? tool);
 
@@ -1216,12 +1243,10 @@ export function PdfStudioPage({
         handleRedo();
         break;
       case 'zoom_in':
-        userZoomedRef.current = true;
-        setScale((s) => Math.min(2.6, Number((s + 0.15).toFixed(2))));
+        zoomAroundViewportCenter(scaleRef.current + 0.15);
         break;
       case 'zoom_out':
-        userZoomedRef.current = true;
-        setScale((s) => Math.max(0.4, Number((s - 0.15).toFixed(2))));
+        zoomAroundViewportCenter(scaleRef.current - 0.15);
         break;
       case 'zoom_fit':
         userZoomedRef.current = false;
@@ -1261,6 +1286,7 @@ export function PdfStudioPage({
       case 'close_help':
         setShortcutHelpOpen(false);
         break;
+      case 'exit_edit':
       case 'prevent_save':
         break;
     }
@@ -1269,6 +1295,8 @@ export function PdfStudioPage({
   usePdfStudioShortcuts({
     enabled: isActive && Boolean(activeDoc),
     helpOpen: shortcutHelpOpen,
+    otherModalOpen: Boolean(cropRect),
+    hasSelection: selectedStrokeIds.length > 0,
     onAction: handleShortcutAction,
     onSpacePanChange: setSpacePanActive,
   });
@@ -1562,48 +1590,50 @@ export function PdfStudioPage({
             </button>
           </div>
 
-          <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-1.5 py-1">
-            <button
-              type="button"
-              onClick={() => {
-                userZoomedRef.current = true;
-                setScale((s) => Math.max(0.4, Number((s - 0.15).toFixed(2))));
-              }}
-              className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
-              title="缩小 (Ctrl/Cmd+-)"
-              aria-label="缩小"
-            >
-              <ZoomOut className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                userZoomedRef.current = false;
-                setScale(
-                  computeFitScaleForWidth(
-                    baseSizeRef.current.width,
-                    scrollContainerRef.current?.clientWidth,
-                  ),
-                );
-              }}
-              title={`${t('shortcuts.fitWidth')} (Ctrl/Cmd+0)`}
-              className="min-w-[44px] rounded-lg px-1 py-0.5 text-center font-medium hover:bg-[var(--surface-hover-strong)]"
-            >
-              {Math.round(scale * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                userZoomedRef.current = true;
-                setScale((s) => Math.min(2.6, Number((s + 0.15).toFixed(2))));
-              }}
-              className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
-              title="放大 (Ctrl/Cmd+=)"
-              aria-label="放大"
-            >
-              <ZoomIn className="h-4 w-4" />
-            </button>
-          </div>
+          {(() => {
+            const isMac = isMacPlatform();
+            const zoomOutKey = formatShortcutCombo(['Mod', '-'], isMac);
+            const zoomFitKey = formatShortcutCombo(['Mod', '0'], isMac);
+            const zoomInKey = formatShortcutCombo(['Mod', '='], isMac);
+            return (
+              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-1.5 py-1">
+                <button
+                  type="button"
+                  onClick={() => zoomAroundViewportCenter(scale - 0.15)}
+                  className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
+                  title={`缩小 (${zoomOutKey})`}
+                  aria-label="缩小"
+                >
+                  <ZoomOut className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    userZoomedRef.current = false;
+                    setScale(
+                      computeFitScaleForWidth(
+                        baseSizeRef.current.width,
+                        scrollContainerRef.current?.clientWidth,
+                      ),
+                    );
+                  }}
+                  title={`${t('shortcuts.fitWidth')} (${zoomFitKey})`}
+                  className="min-w-[44px] rounded-lg px-1 py-0.5 text-center font-medium hover:bg-[var(--surface-hover-strong)]"
+                >
+                  {Math.round(scale * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => zoomAroundViewportCenter(scale + 0.15)}
+                  className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
+                  title={`放大 (${zoomInKey})`}
+                  aria-label="放大"
+                >
+                  <ZoomIn className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -1790,7 +1820,7 @@ export function PdfStudioPage({
               if (e.button === 1) e.preventDefault();
             }}
             onPointerDown={(e) => {
-              if (e.pointerType === 'mouse' && e.button === 1) {
+              if (e.pointerType === 'mouse' && (e.button === 1 || (e.buttons & 4) !== 0)) {
                 e.preventDefault();
                 outerMiddlePanRef.current = {
                   x: e.clientX,

@@ -46,6 +46,10 @@ import {
   type PressureSensitivity,
   type StylusBarrelAction,
 } from '../engine/stylusEngine';
+import {
+  formatShortcutCombo,
+  isMacPlatform,
+} from '../engine/shortcuts';
 import { BRUSH_LIST } from '../engine/strokeEngine';
 import { useI18n } from '../../../i18n';
 
@@ -127,6 +131,14 @@ export function PdfToolbar(props: PdfToolbarProps) {
     width: number;
   } | null>(null);
   const isPdf = props.isPdf !== false;
+  const isMac = isMacPlatform();
+  const undoShortcutLabel = formatShortcutCombo(['Mod', 'Z'], isMac);
+  const redoShortcutLabel = `${formatShortcutCombo(['Mod', 'Shift', 'Z'], isMac)} / ${formatShortcutCombo(['Mod', 'Y'], isMac)}`;
+  const activeGamma = getPressureCurveGamma(props.pressureSensitivity);
+  const curveMidY = Number((16 - Math.pow(0.5, activeGamma) * 14).toFixed(1));
+  const curveQ1Y = Number((16 - Math.pow(0.25, activeGamma) * 14).toFixed(1));
+  const curveQ3Y = Number((16 - Math.pow(0.75, activeGamma) * 14).toFixed(1));
+  const curvePath = `M 2 16 L 5.5 ${curveQ1Y} L 9 ${curveMidY} L 12.5 ${curveQ3Y} L 16 2`;
   const isDarkTheme =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
 
@@ -229,7 +241,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
             disabled={!props.canUndo}
             onClick={props.onUndo}
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-35"
-            title={`${t('common.undo')} (Ctrl/Cmd+Z)`}
+            title={`${t('common.undo')} (${undoShortcutLabel})`}
             aria-label={t('common.undo')}
           >
             <Undo2 className="h-4 w-4" />
@@ -239,7 +251,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
             disabled={!props.canRedo}
             onClick={props.onRedo}
             className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--divider)] bg-[var(--surface-container)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-35"
-            title={`${t('common.redo')} (Ctrl/Cmd+Shift+Z / Y)`}
+            title={`${t('common.redo')} (${redoShortcutLabel})`}
             aria-label={t('common.redo')}
           >
             <Redo2 className="h-4 w-4" />
@@ -644,12 +656,35 @@ export function PdfToolbar(props: PdfToolbarProps) {
             />
           </label>
 
-          {/* 3 档硬件压感曲线（幂函数 gamma 映射） */}
+          {/* 3 档硬件压感曲线（幂函数 gamma 映射 + 极简 SVG 曲线预览） */}
           <div
             className="flex items-center gap-1 rounded-full bg-[var(--surface-hover)] p-0.5 text-[11px]"
             title={t('stylus.pressureCurveHint')}
           >
-            <span className="px-1.5 text-[var(--text-secondary)]">
+            <span className="inline-flex items-center gap-1 px-1.5 text-[var(--text-secondary)]">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 18 18"
+                aria-hidden="true"
+                className="shrink-0 text-[var(--accent-primary)]"
+              >
+                <path
+                  d="M 2 16 L 16 2"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeOpacity="0.22"
+                  strokeWidth="1"
+                  strokeDasharray="2 2"
+                />
+                <path
+                  d={curvePath}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
               {t('stylus.pressureLabel')}
             </span>
             {PRESSURE_SENSITIVITY_LIST.map((mode) => {
@@ -686,9 +721,11 @@ export function PdfToolbar(props: PdfToolbarProps) {
               const label =
                 action === 'eraser'
                   ? t('stylus.barrelEraser')
-                  : action === 'hand'
+                  : action === 'pan'
                     ? t('stylus.barrelHand')
-                    : t('stylus.barrelLasso');
+                    : action === 'lasso'
+                      ? t('stylus.barrelLasso')
+                      : t('stylus.barrelNone');
               return (
                 <button
                   key={action}
