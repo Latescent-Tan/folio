@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import {
@@ -39,10 +39,33 @@ import { BRUSH_PRESETS } from './engine/strokeEngine';
 import { useI18n } from '../../i18n';
 import {
   hydratePressureSensitivityFromDb,
+  hydrateStylusBarrelActionFromDb,
   loadPressureSensitivity,
+  loadStylusBarrelAction,
   persistPressureSensitivity,
+  persistStylusBarrelAction,
   type PressureSensitivity,
+  type StylusBarrelAction,
+  type StylusTempTool,
 } from './engine/stylusEngine';
+import {
+  applyScrollOffset,
+  computeWheelZoomScale,
+  computeZoomAnchor,
+  computeZoomScrollDelta,
+  evaluateWheelPageFlip,
+  resolveShiftWheelHorizontalDelta,
+  type WheelFlipState,
+  type ZoomAnchor,
+} from './engine/viewportInteraction';
+import { usePdfStudioShortcuts } from './hooks/usePdfStudioShortcuts';
+import {
+  formatShortcutCombo,
+  isMacPlatform,
+  type PdfShortcutAction,
+} from './engine/shortcuts';
+import { applyPanDelta } from './engine/gestureController';
+import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import {
   STYLUS_EVENT_NAME,
   type NativeStylusEventDetail,
@@ -190,6 +213,13 @@ export function PdfStudioPage({
   const [pressureSensitivity, setPressureSensitivity] = useState<PressureSensitivity>(() =>
     loadPressureSensitivity(),
   );
+  const [stylusBarrelAction, setStylusBarrelAction] = useState<StylusBarrelAction>(() =>
+    loadStylusBarrelAction(),
+  );
+  const [stylusTempTool, setStylusTempTool] = useState<StylusTempTool | null>(null);
+  const [spacePanActive, setSpacePanActive] = useState(false);
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const lastInkBrushRef = useRef<BrushType>('fountain');
   const [stylusPillMsg, setStylusPillMsg] = useState('');
   const stylusPillTimerRef = useRef<number | null>(null);
   const userManuallyDisabledStylusOnlyRef = useRef(false);
@@ -207,6 +237,30 @@ export function PdfStudioPage({
   const handlePressureSensitivityChange = (next: PressureSensitivity) => {
     setPressureSensitivity(next);
     persistPressureSensitivity(next);
+  };
+
+  const handleStylusBarrelActionChange = (next: StylusBarrelAction) => {
+    setStylusBarrelAction(next);
+    persistStylusBarrelAction(next);
+  };
+
+  const handleStylusTempToolChange = (
+    nextTemp: StylusTempTool | null,
+    codeLabel?: string,
+  ) => {
+    setStylusTempTool(nextTemp);
+    if (codeLabel) {
+      setDiagSnapshot((prev) =>
+        updatePenDiagnosticSnapshot(prev, { lastStylusKeyCode: codeLabel }),
+      );
+    }
+    if (nextTemp === 'eraser') {
+      showStylusPill(t('stylus.tempEraser'));
+    } else if (nextTemp === 'hand') {
+      showStylusPill(t('stylus.tempHand'));
+    } else if (nextTemp === 'lasso') {
+      showStylusPill(t('stylus.tempLasso'));
+    }
   };
 
   const handleToggleStylusOnlyManual = (next: boolean) => {
@@ -250,6 +304,7 @@ export function PdfStudioPage({
 
   useEffect(() => {
     void hydratePressureSensitivityFromDb().then((m) => setPressureSensitivity(m));
+    void hydrateStylusBarrelActionFromDb().then((a) => setStylusBarrelAction(a));
   }, []);
 
   useEffect(() => {
@@ -302,6 +357,19 @@ export function PdfStudioPage({
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const baseDomRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const stageWrapperRef = useRef<HTMLDivElement | null>(null);
+  const pendingZoomAnchorRef = useRef<ZoomAnchor | null>(null);
+  const wheelFlipStateRef = useRef<WheelFlipState>({
+    accDelta: 0,
+    lastEventMs: 0,
+    lastFlipMs: 0,
+  });
+  const outerMiddlePanRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+  const pageNumberRef = useRef(pageNumber);
+  pageNumberRef.current = pageNumber;
+  const totalPagesRef = useRef(1);
   const insertImgInputRef = useRef<HTMLInputElement | null>(null);
   const relinkFileInputRef = useRef<HTMLInputElement | null>(null);
   const renderTaskRef = useRef<RenderTask | null>(null);
@@ -764,6 +832,9 @@ export function PdfStudioPage({
   };
 
   const handleBrushChange = (nextBrush: BrushType) => {
+    if (nextBrush !== 'highlighter') {
+      lastInkBrushRef.current = nextBrush;
+    }
     setBrush(nextBrush);
     const preset = BRUSH_PRESETS[nextBrush];
     setSize(preset.defaultSize);
@@ -984,6 +1055,10 @@ export function PdfStudioPage({
   useEffect(() => {
     if (!isActive || !activeDocUuid) return undefined;
     return registerBackHandler(() => {
+      if (shortcutHelpOpen) {
+        setShortcutHelpOpen(false);
+        return true;
+      }
       if (cropRect) {
         setCropRect(null);
         return true;
@@ -995,7 +1070,236 @@ export function PdfStudioPage({
       setActiveDocUuid(null);
       return true;
     });
-  }, [isActive, activeDocUuid, cropRect, scratchpadOpen]);
+  }, [isActive, activeDocUuid, shortcutHelpOpen, cropRect, scratchpadOpen]);
+
+  // 关闭文档或切离页面时清理临时快捷键状态
+  useEffect(() => {
+    if (!isActive || !activeDocUuid) {
+      setSpacePanActive(false);
+      setStylusTempTool(null);
+      setShortcutHelpOpen(false);
+    }
+  }, [isActive, activeDocUuid]);
+
+  // 指针中心缩放锚点补偿：scale 提交到 DOM 后、浏览器绘制前同步回滚，彻底避免漂移或跳回左上角
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    const scroller = scrollContainerRef.current;
+    const stage = stageWrapperRef.current;
+    if (scroller && stage) {
+      const { dx, dy } = computeZoomScrollDelta(
+        anchor,
+        scroller.getBoundingClientRect(),
+        stage.getBoundingClientRect(),
+      );
+      applyScrollOffset(scroller, dx, dy);
+    }
+    pendingZoomAnchorRef.current = null;
+  }, [scale]);
+
+  // 非被动 wheel 监听：Ctrl/Cmd+滚轮指针中心缩放、Shift+滚轮横向滚动、普通滚轮边缘翻页
+  useEffect(() => {
+    const scroller = scrollContainerRef.current;
+    if (!scroller || !isActive || !activeDocUuid) return undefined;
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const currScale = scaleRef.current;
+        const nextScale = computeWheelZoomScale(currScale, e.deltaY, e.deltaMode);
+        if (nextScale !== currScale && stageWrapperRef.current) {
+          pendingZoomAnchorRef.current = computeZoomAnchor(
+            e.clientX,
+            e.clientY,
+            scroller.getBoundingClientRect(),
+            stageWrapperRef.current.getBoundingClientRect(),
+          );
+          userZoomedRef.current = true;
+          setScale(nextScale);
+        }
+        return;
+      }
+
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.deltaX === 0 && e.deltaY !== 0) {
+        if (scroller.scrollWidth > scroller.clientWidth) {
+          e.preventDefault();
+          scroller.scrollLeft += resolveShiftWheelHorizontalDelta(
+            0,
+            e.deltaY,
+            e.deltaMode,
+          );
+        }
+        return;
+      }
+
+      // 普通滚轮：纵向滚动；抵达页面顶/底边后继续滚动平稳翻页
+      const panel = scroller.closest<HTMLElement>('[data-tab-panel]');
+      const scrollerCanScrollY = scroller.scrollHeight - scroller.clientHeight > 2;
+      const vScroller = scrollerCanScrollY ? scroller : panel;
+      const atTop = !vScroller || vScroller.scrollTop <= 2;
+      const atBottom =
+        !vScroller || vScroller.scrollTop + vScroller.clientHeight >= vScroller.scrollHeight - 2;
+
+      const flip = evaluateWheelPageFlip(wheelFlipStateRef.current, {
+        deltaY: e.deltaY,
+        nowMs: performance.now(),
+        atTop,
+        atBottom,
+        pageNumber: pageNumberRef.current,
+        totalPages: totalPagesRef.current,
+      });
+      wheelFlipStateRef.current = flip.nextState;
+      if (flip.direction !== 0) {
+        e.preventDefault();
+        const nextPage = Math.max(
+          1,
+          Math.min(totalPagesRef.current, pageNumberRef.current + flip.direction),
+        );
+        if (nextPage !== pageNumberRef.current) {
+          setPageNumber(nextPage);
+          if (vScroller) {
+            window.requestAnimationFrame(() => {
+              vScroller.scrollTop = flip.direction > 0 ? 0 : vScroller.scrollHeight;
+            });
+          }
+        }
+      }
+    };
+
+    const clearOuterMiddlePan = () => {
+      outerMiddlePanRef.current = null;
+    };
+    window.addEventListener('blur', clearOuterMiddlePan);
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      window.removeEventListener('blur', clearOuterMiddlePan);
+      scroller.removeEventListener('wheel', onWheel);
+    };
+  }, [isActive, activeDocUuid, isDocLoading, isMissingOriginalBlob]);
+
+  const zoomAroundViewportCenter = (nextScale: number) => {
+    const scroller = scrollContainerRef.current;
+    const stage = stageWrapperRef.current;
+    const clamped = Math.max(0.4, Math.min(2.6, Number(nextScale.toFixed(2))));
+    if (scroller && stage) {
+      const sr = scroller.getBoundingClientRect();
+      pendingZoomAnchorRef.current = computeZoomAnchor(
+        sr.left + sr.width / 2,
+        sr.top + sr.height / 2,
+        sr,
+        stage.getBoundingClientRect(),
+      );
+    }
+    userZoomedRef.current = true;
+    setScale(clamped);
+  };
+
+  const effectiveTool: PdfToolMode = spacePanActive ? 'hand' : (stylusTempTool ?? tool);
+
+  const handleShortcutAction = (action: PdfShortcutAction) => {
+    const pagesTotal = totalPagesRef.current;
+    switch (action) {
+      case 'tool_lasso':
+        setTool('lasso');
+        break;
+      case 'tool_pen':
+        if (brush === 'highlighter') {
+          handleBrushChange(lastInkBrushRef.current);
+        } else {
+          setTool('pen');
+        }
+        break;
+      case 'tool_highlighter':
+        handleBrushChange('highlighter');
+        break;
+      case 'tool_eraser':
+        setTool('eraser');
+        break;
+      case 'tool_shape':
+        if (tool !== 'pen') {
+          if (brush === 'highlighter') {
+            handleBrushChange(lastInkBrushRef.current);
+          } else {
+            setTool('pen');
+          }
+          setAutoShapeEnabled(true);
+          showStylusPill(t('shortcuts.shapeEnabled'));
+        } else {
+          setAutoShapeEnabled((prev) => {
+            const next = !prev;
+            showStylusPill(next ? t('shortcuts.shapeEnabled') : t('shortcuts.shapeDisabled'));
+            return next;
+          });
+        }
+        break;
+      case 'tool_text':
+        setTool('text');
+        break;
+      case 'undo':
+        handleUndo();
+        break;
+      case 'redo':
+        handleRedo();
+        break;
+      case 'zoom_in':
+        zoomAroundViewportCenter(scaleRef.current + 0.15);
+        break;
+      case 'zoom_out':
+        zoomAroundViewportCenter(scaleRef.current - 0.15);
+        break;
+      case 'zoom_fit':
+        userZoomedRef.current = false;
+        setScale(
+          computeFitScaleForWidth(
+            baseSizeRef.current.width,
+            scrollContainerRef.current?.clientWidth,
+          ),
+        );
+        break;
+      case 'size_decrease':
+        if (effectiveTool === 'eraser') {
+          setEraserSize((prev) => Math.max(6, prev - 4));
+        } else {
+          const step = brush === 'highlighter' ? 2 : 0.5;
+          setSize((prev) => Math.max(1, Number((prev - step).toFixed(1))));
+        }
+        break;
+      case 'size_increase':
+        if (effectiveTool === 'eraser') {
+          setEraserSize((prev) => Math.min(60, prev + 4));
+        } else {
+          const step = brush === 'highlighter' ? 2 : 0.5;
+          const maxSize = brush === 'highlighter' ? 32 : 16;
+          setSize((prev) => Math.min(maxSize, Number((prev + step).toFixed(1))));
+        }
+        break;
+      case 'prev_page':
+        setPageNumber((p) => Math.max(1, p - 1));
+        break;
+      case 'next_page':
+        setPageNumber((p) => Math.min(pagesTotal, p + 1));
+        break;
+      case 'toggle_help':
+        setShortcutHelpOpen((v) => !v);
+        break;
+      case 'close_help':
+        setShortcutHelpOpen(false);
+        break;
+      case 'exit_edit':
+      case 'prevent_save':
+        break;
+    }
+  };
+
+  usePdfStudioShortcuts({
+    enabled: isActive && Boolean(activeDoc),
+    helpOpen: shortcutHelpOpen,
+    otherModalOpen: Boolean(cropRect),
+    hasSelection: selectedStrokeIds.length > 0,
+    onAction: handleShortcutAction,
+    onSpacePanChange: setSpacePanActive,
+  });
 
   const handleExportPdf = async () => {
     if (!activeDoc || !isPdf) return;
@@ -1159,6 +1463,7 @@ export function PdfStudioPage({
   const totalPages = isPdf
     ? Math.max(1, activeDoc.pageCount)
     : Math.max(1, sections.length || activeDoc.pageCount);
+  totalPagesRef.current = totalPages;
   const currentSectionLabel = isPdf
     ? `第 ${pageNumber} 页`
     : currentSection?.label || `第 ${pageNumber} 页`;
@@ -1285,33 +1590,50 @@ export function PdfStudioPage({
             </button>
           </div>
 
-          <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-1.5 py-1">
-            <button
-              type="button"
-              onClick={() => {
-                userZoomedRef.current = true;
-                setScale((s) => Math.max(0.4, Number((s - 0.15).toFixed(2))));
-              }}
-              className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
-              aria-label="缩小"
-            >
-              <ZoomOut className="h-4 w-4" />
-            </button>
-            <span className="min-w-[44px] text-center font-medium">
-              {Math.round(scale * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                userZoomedRef.current = true;
-                setScale((s) => Math.min(2.4, Number((s + 0.15).toFixed(2))));
-              }}
-              className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
-              aria-label="放大"
-            >
-              <ZoomIn className="h-4 w-4" />
-            </button>
-          </div>
+          {(() => {
+            const isMac = isMacPlatform();
+            const zoomOutKey = formatShortcutCombo(['Mod', '-'], isMac);
+            const zoomFitKey = formatShortcutCombo(['Mod', '0'], isMac);
+            const zoomInKey = formatShortcutCombo(['Mod', '='], isMac);
+            return (
+              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-1.5 py-1">
+                <button
+                  type="button"
+                  onClick={() => zoomAroundViewportCenter(scale - 0.15)}
+                  className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
+                  title={`缩小 (${zoomOutKey})`}
+                  aria-label="缩小"
+                >
+                  <ZoomOut className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    userZoomedRef.current = false;
+                    setScale(
+                      computeFitScaleForWidth(
+                        baseSizeRef.current.width,
+                        scrollContainerRef.current?.clientWidth,
+                      ),
+                    );
+                  }}
+                  title={`${t('shortcuts.fitWidth')} (${zoomFitKey})`}
+                  className="min-w-[44px] rounded-lg px-1 py-0.5 text-center font-medium hover:bg-[var(--surface-hover-strong)]"
+                >
+                  {Math.round(scale * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => zoomAroundViewportCenter(scale + 0.15)}
+                  className="rounded-lg p-1 hover:bg-[var(--surface-hover)]"
+                  title={`放大 (${zoomInKey})`}
+                  aria-label="放大"
+                >
+                  <ZoomIn className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -1330,7 +1652,7 @@ export function PdfStudioPage({
 
       {/* 主批注工具栏 */}
       <PdfToolbar
-        tool={tool}
+        tool={effectiveTool}
         onToolChange={(next) => {
           setTool(next);
           if (next !== 'lasso') setSelectedStrokeIds([]);
@@ -1349,6 +1671,9 @@ export function PdfStudioPage({
         onSmoothingChange={setSmoothing}
         pressureSensitivity={pressureSensitivity}
         onPressureSensitivityChange={handlePressureSensitivityChange}
+        stylusBarrelAction={stylusBarrelAction}
+        onStylusBarrelActionChange={handleStylusBarrelActionChange}
+        onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
         autoShapeEnabled={autoShapeEnabled}
         onToggleAutoShape={setAutoShapeEnabled}
         eraserKind={eraserKind}
@@ -1488,11 +1813,56 @@ export function PdfStudioPage({
         <div className={`flex min-h-[68dvh] gap-4 ${totalPages > 1 ? 'mb-14' : ''}`}>
           <div
             ref={scrollContainerRef}
+            onMouseDown={(e) => {
+              if (e.button === 1) e.preventDefault();
+            }}
+            onAuxClick={(e) => {
+              if (e.button === 1) e.preventDefault();
+            }}
+            onPointerDown={(e) => {
+              if (e.pointerType === 'mouse' && (e.button === 1 || (e.buttons & 4) !== 0)) {
+                e.preventDefault();
+                outerMiddlePanRef.current = {
+                  x: e.clientX,
+                  y: e.clientY,
+                  pointerId: e.pointerId,
+                };
+              }
+            }}
+            onPointerMove={(e) => {
+              if (
+                outerMiddlePanRef.current &&
+                outerMiddlePanRef.current.pointerId === e.pointerId
+              ) {
+                applyPanDelta(
+                  scrollContainerRef.current,
+                  e.clientX - outerMiddlePanRef.current.x,
+                  e.clientY - outerMiddlePanRef.current.y,
+                );
+                outerMiddlePanRef.current = {
+                  x: e.clientX,
+                  y: e.clientY,
+                  pointerId: e.pointerId,
+                };
+              }
+            }}
+            onPointerUp={(e) => {
+              if (
+                outerMiddlePanRef.current &&
+                outerMiddlePanRef.current.pointerId === e.pointerId
+              ) {
+                outerMiddlePanRef.current = null;
+              }
+            }}
+            onPointerCancel={() => {
+              outerMiddlePanRef.current = null;
+            }}
             className="folio-ink-scroll min-w-0 flex-1 overflow-auto rounded-3xl bg-[var(--workbench-bg)] p-3 sm:p-5"
           >
             <PdfCanvasStage
               baseCanvasRef={baseCanvasRef}
               scrollContainerRef={scrollContainerRef}
+              stageWrapperRef={stageWrapperRef}
               softPaperDim={softPaperDim}
               customBaseLayer={
                 !isPdf && currentSection ? (
@@ -1517,6 +1887,8 @@ export function PdfStudioPage({
               size={size}
               smoothing={smoothing}
               pressureSensitivity={pressureSensitivity}
+              stylusBarrelAction={stylusBarrelAction}
+              isSpacePanActive={spacePanActive}
               autoShapeEnabled={autoShapeEnabled}
               eraserKind={eraserKind}
               eraserSize={eraserSize}
@@ -1531,6 +1903,7 @@ export function PdfStudioPage({
               onStylusDetected={handleStylusDetected}
               onStylusAutoSwitchToPen={() => setTool('pen')}
               onStylusQuickToggle={handleStylusQuickToggle}
+              onStylusTempToolChange={handleStylusTempToolChange}
               onCapacitiveTouchEvent={(ev) => {
                 if (ev.pointerType === 'pen') {
                   hasDetectedStylusRef.current = true;
@@ -1634,6 +2007,12 @@ export function PdfStudioPage({
           setSelectedStrokeIds([]);
         }}
         onClearSelection={() => setSelectedStrokeIds([])}
+      />
+
+      {/* 键盘快捷键速查弹窗 */}
+      <ShortcutHelpModal
+        open={shortcutHelpOpen}
+        onClose={() => setShortcutHelpOpen(false)}
       />
 
       {/* AI 框选解读弹窗 */}
