@@ -1,26 +1,97 @@
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-// 指向构建时经 esbuild(chrome70) 转译并注入 ES2018 Polyfill 的本地离线 Worker（兼容子路径部署）
 const PDFJS_ASSET_BASE = `${import.meta.env.BASE_URL || './'}pdfjs/`;
+const RANGE_BYTES = 256 * 1024;
+export const LARGE_PDF_BYTES = 4 * 1024 * 1024;
+export const THUMBNAIL_WIDTH = 160;
+const MAX_BITMAP_PIXELS = 6_000_000;
+const MAX_BITMAP_SIDE = 4096;
+const rangeWorkers = new WeakMap<PDFDocumentProxy, PDFWorker>();
 
-/**
- * 打开本地 PDF Blob：
- * 配置离线 cmaps 与 standard_fonts（由 vite.config.ts 复制到 public/pdfjs/），
- * 确保中文课件 PDF 离线打开也不会变空白，并兼容 Android WebView 70+。
- */
-export async function openPdfDocument(blob: Blob): Promise<PDFDocumentProxy> {
-  const { GlobalWorkerOptions, getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+export function readBlobBytes(blob: Blob): Promise<ArrayBuffer> {
+  return typeof blob.arrayBuffer === 'function' ? blob.arrayBuffer() : new Response(blob).arrayBuffer();
+}
+
+function checkActive(signal?: AbortSignal) {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+}
+
+/** Keep the offline, subpath-aware worker. A large file is read from the local Blob in ranges. */
+export async function openPdfDocument(
+  blob: Blob, signal?: AbortSignal, onReadError?: () => void,
+): Promise<PDFDocumentProxy> {
+  const { GlobalWorkerOptions, getDocument, PDFDataRangeTransport, PDFWorker } =
+    await import('pdfjs-dist/legacy/build/pdf.mjs');
+  checkActive(signal);
   const assetBase = new URL(PDFJS_ASSET_BASE, document.baseURI);
   GlobalWorkerOptions.workerSrc = new URL('pdf.worker.compat.mjs', assetBase).href;
-  const buffer = await blob.arrayBuffer();
-  const data = new Uint8Array(buffer);
-  const loadingTask = getDocument({
-    data,
+  const useRanges = blob.size > LARGE_PDF_BYTES;
+  const initial = new Uint8Array(await readBlobBytes(useRanges ? blob.slice(0, RANGE_BYTES) : blob));
+  checkActive(signal);
+
+  // PDFDataRangeTransport has no way to reject a range request. Own the ranged
+  // worker so an unreadable Blob can fail the open operation even before GetDoc.
+  let opened: PDFDocumentProxy | undefined;
+  let interrupt!: (error: DOMException) => void;
+  const interrupted = new Promise<never>((_, reject) => { interrupt = reject; });
+
+  class LocalRanges extends PDFDataRangeTransport {
+    stopped = false;
+    requestDataRange(begin: number, end: number) {
+      void readBlobBytes(blob.slice(begin, end)).then(buffer => {
+        if (this.stopped) return;
+        if (buffer.byteLength !== end - begin) throw new Error('Incomplete PDF segment');
+        this.onDataRange(begin, new Uint8Array(buffer));
+      }).catch(() => {
+        if (this.stopped || task.destroyed) return;
+        this.abort();
+        if (opened) {
+          closePdfDocument(opened);
+          onReadError?.();
+        } else {
+          interrupt(new DOMException('PDF read failed', 'NotReadableError'));
+        }
+      });
+    }
+    abort() { this.stopped = true; }
+  }
+
+  const range = useRanges ? new LocalRanges(blob.size, initial, true) : undefined;
+  const worker = range ? new PDFWorker() : undefined;
+  const task = getDocument({
+    ...(range ? {
+      worker, range, length: blob.size, rangeChunkSize: RANGE_BYTES,
+      disableStream: true, disableAutoFetch: true,
+    } : { data: initial }),
     cMapUrl: new URL('cmaps/', assetBase).href,
     cMapPacked: true,
     standardFontDataUrl: new URL('standard_fonts/', assetBase).href,
+    canvasMaxAreaInBytes: 32 * 1024 * 1024,
   });
-  return loadingTask.promise;
+  const cancel = () => interrupt(new DOMException('Aborted', 'AbortError'));
+  signal?.addEventListener('abort', cancel);
+  try {
+    opened = await Promise.race([task.promise, interrupted]);
+    checkActive(signal);
+    if (worker) rangeWorkers.set(opened, worker);
+    return opened;
+  } catch (error) {
+    range?.abort();
+    // During initial parsing a Terminate round trip can itself wait for the
+    // missing range. This worker belongs exclusively to this failed load.
+    if (worker) worker.destroy();
+    else if (!task.destroyed) void task.destroy().catch(() => {});
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
+export function closePdfDocument(proxy: PDFDocumentProxy | null) {
+  if (!proxy || proxy.loadingTask.destroyed) return;
+  const worker = rangeWorkers.get(proxy);
+  rangeWorkers.delete(proxy);
+  void proxy.loadingTask.destroy().catch(() => {}).finally(() => worker?.destroy());
 }
 
 export interface RenderedPageInfo {
@@ -29,55 +100,80 @@ export interface RenderedPageInfo {
   rotation: number;
 }
 
-/**
- * 懒加载渲染单页 PDF 到 Canvas：
- * - 严格尊重原页旋转角度（rotate）与宽高比；
- * - 按 devicePixelRatio 最高 2x 高清渲染，避免大屏糊字或手机爆内存；
- * - 支持传入 abort/cancel 管理，快速翻页/缩放时自动取消旧渲染任务。
- */
+export function pageInfo(page: PDFPageProxy): RenderedPageInfo {
+  const { width, height } = page.getViewport({ scale: 1 });
+  return { width, height, rotation: page.rotate };
+}
+
+/** Cap actual backing-store pixels only. CSS dimensions and logical ink coordinates never change. */
+export function bitmapScale(width: number, height: number, requested: number) {
+  return Math.min(requested, MAX_BITMAP_SIDE / Math.max(width, height),
+    Math.sqrt(MAX_BITMAP_PIXELS / (width * height)));
+}
+
+export function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 export async function renderPdfPageToCanvas(params: {
   pdfDoc: PDFDocumentProxy;
   pageNumber: number;
   canvas: HTMLCanvasElement;
   scale: number;
+  thumbnail?: boolean;
+  signal?: AbortSignal;
+  onMeasured?: (page: number, info: RenderedPageInfo) => void;
   onTaskCreated?: (task: RenderTask) => void;
 }): Promise<RenderedPageInfo> {
-  const { pdfDoc, pageNumber, canvas, scale, onTaskCreated } = params;
+  const { pdfDoc, pageNumber, canvas, scale, thumbnail, signal, onTaskCreated } = params;
+  checkActive(signal);
   const page = await pdfDoc.getPage(pageNumber);
-
-  const baseViewport = page.getViewport({ scale: 1 });
-  const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
-  const renderViewport = page.getViewport({ scale: scale * dpr });
-
-  canvas.width = Math.max(1, Math.floor(renderViewport.width));
-  canvas.height = Math.max(1, Math.floor(renderViewport.height));
-  canvas.style.width = `${Math.max(1, Math.round(baseViewport.width * scale))}px`;
-  canvas.style.height = `${Math.max(1, Math.round(baseViewport.height * scale))}px`;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return {
-      width: baseViewport.width,
-      height: baseViewport.height,
-      rotation: page.rotate,
-    };
+  try {
+    // getPage itself is asynchronous. Never let a stale response resize a recycled canvas.
+    checkActive(signal);
+    const info = pageInfo(page);
+    params.onMeasured?.(pageNumber, info);
+    const dpr = typeof window === 'undefined' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const actual = thumbnail
+      ? Math.min(THUMBNAIL_WIDTH / info.width, 320 / info.height)
+      : bitmapScale(info.width, info.height, scale * dpr);
+    const viewport = page.getViewport({ scale: actual });
+    const pixels = thumbnail ? Math.round : Math.floor;
+    canvas.width = Math.max(1, pixels(viewport.width));
+    canvas.height = Math.max(1, pixels(viewport.height));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Canvas unavailable');
+    const task = page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' });
+    const cancel = () => task.cancel();
+    signal?.addEventListener('abort', cancel);
+    try {
+      onTaskCreated?.(task);
+      await task.promise;
+      checkActive(signal);
+      return info;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
+  } finally {
+    // The raster lives on the canvas. Release decoded scans/operators, even on cancellation.
+    // PDF.js defers cleanup if another render of this page is still active.
+    page.cleanup();
   }
+}
 
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  const task = page.render({
-    canvas,
-    canvasContext: ctx,
-    viewport: renderViewport,
-  });
-  onTaskCreated?.(task);
-  await task.promise;
-
-  return {
-    width: baseViewport.width,
-    height: baseViewport.height,
-    rotation: page.rotate,
-  };
+export async function renderPdfThumbnail(
+  pdfDoc: PDFDocumentProxy, pageNumber: number, signal: AbortSignal,
+): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  try {
+    await renderPdfPageToCanvas({ pdfDoc, pageNumber, canvas, scale: 1, thumbnail: true, signal });
+    checkActive(signal);
+    const image = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.72));
+    checkActive(signal);
+    if (!image) throw new Error('JPEG encoding failed');
+    return image;
+  } finally {
+    releaseCanvas(canvas);
+  }
 }

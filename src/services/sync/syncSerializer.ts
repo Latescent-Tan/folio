@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { db, type StudyWorkbenchDB } from '../../db/database';
+import { db, invalidatePdfSource, type StudyWorkbenchDB } from '../../db/database';
 import type {
   InsightCardRecord,
   MistakeRecord,
@@ -487,6 +487,7 @@ export async function applyBundleToDatabase(
       targetDb.mistakes,
       targetDb.notes,
       targetDb.pdfDocuments,
+      targetDb.pdfThumbnails,
       targetDb.pdfPageAnnotations,
       targetDb.pdfScratchpads,
       targetDb.voiceNotes,
@@ -568,6 +569,7 @@ export async function applyBundleToDatabase(
           }
         }
         await targetDb.pdfDocuments.clear();
+        await invalidatePdfSource(targetDb);
         for (const sDoc of bundle.data.pdfDocuments) {
           const { blobPath, hasBlob, id: _id, ...rest } = sDoc;
           const packedBlob = hasBlob && blobPath ? bundle.blobs[blobPath] : undefined;
@@ -610,6 +612,9 @@ export async function applyBundleToDatabase(
             const missing = Boolean(!mergedMeta.deletedAt && nextBlob.size === 0);
             if (missing) report.missingBlobDocs += 1;
             if (existing.id !== undefined) {
+              if (packedBlob || mergedMeta.deletedAt || missing) {
+                await invalidatePdfSource(targetDb, sDoc.uuid);
+              }
               await targetDb.pdfDocuments.put({
                 ...mergedMeta,
                 id: existing.id,

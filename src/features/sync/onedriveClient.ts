@@ -1,6 +1,6 @@
 import Dexie from 'dexie';
 import JSZip from 'jszip';
-import { db, makePageKey, type StudyWorkbenchDB } from '../../db/database';
+import { db, invalidatePdfSource, makePageKey, type StudyWorkbenchDB } from '../../db/database';
 import {
   ERROR_REASONS, type AppSetting, type PdfDocumentRecord, type PdfPageAnnotationRecord, type PdfScratchpadRecord,
 } from '../../db/types';
@@ -881,7 +881,7 @@ export async function applyOneDriveRestore(
   options: RestoreOptions = {},
 ): Promise<SyncMergeReport & { skippedDocs: number }> {
   requireActive(options);
-  const tables = [...RESTORE_TABLES.map((key) => targetDb[key]), targetDb.appSettings];
+  const tables = [...RESTORE_TABLES.map((key) => targetDb[key]), targetDb.appSettings, targetDb.pdfThumbnails];
   return targetDb.transaction('rw', tables, async (tx) => {
     const abort = () => tx.abort();
     options.signal?.addEventListener('abort', abort);
@@ -935,6 +935,7 @@ export async function applyOneDriveRestore(
           const { blobPath, hasBlob, ...meta } = doc;
           requireBackup(hasBlob && blobPath);
           const pdfBlob = blobs[blobPath];
+          await invalidatePdfSource(targetDb, key);
           await targetDb.pdfDocuments.put({
             ...meta, id: local.id, pdfBlob, missingOriginalBlob: false,
             fileSizeKB: Math.max(1, Math.round(pdfBlob.size / 1024)),

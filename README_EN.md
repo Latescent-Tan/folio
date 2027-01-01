@@ -8,7 +8,7 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.2.0-0B57D0?style=flat-square" alt="Version: v1.2.0" />
+  <img src="https://img.shields.io/badge/Source-v1.2.2-0B57D0?style=flat-square" alt="Source v1.2.2" />
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20Windows%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | Windows | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
@@ -26,6 +26,8 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 | **Windows Desktop** | `Folio-v1.2.0-windows-x64-setup.exe` | Electron x64 NSIS setup wizard (custom install path & desktop shortcut) |
 | **macOS Desktop** | `Folio-v1.2.0-macos-arm64.dmg` (Apple Silicon)<br />`Folio-v1.2.0-macos-x64.dmg` (Intel) | Electron ad-hoc signed, not notarized; [first-launch guide](./electron/First-launch.md) |
 | **Web / PWA (incl. iPhone & iPad)** | Direct browser access or Add to Home Screen | Offline caching & on-demand downloadable document tools |
+
+The source file `public/version.json` marks the build as `unpublished` and leaves the release URL and date empty. During Pages deployment, `build/pagesVersion.mjs` generates the public feed from the latest stable GitHub release. The feed keeps the previous release until the next one is published. Publishing or withdrawing a release triggers a refresh. You can also run the Pages workflow manually.
 
 ### [Open Folio](https://latescent-tan.github.io/folio/) on iPhone or iPad
 
@@ -107,6 +109,8 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
 - **Three-Tier Billing Guard**: Usage logging and zero-retry interception on quota/rate-limit/auth errors to help prevent accidental API spend.
 
 ### 2. Multi-Format Document Studio & Blank Paper Notebooks
+- **Continuous PDF reading** — Scroll through the document or select **Thumbnails** beside the back button to jump to a page. Folio renders the visible pages and one page on each side. Thumbnail generation pauses while you scroll or write.
+- **Local previews** — Open **More → Storage and data** to check or clear the cache. Folio keeps up to 500 thumbnails and evicts the least recently used ones first. Your documents, notes and handwriting remain intact. Previews stay out of backups and cloud sync.
 - **Local Multi-Format Parsing**: PDF, Word (`.docx`), Excel (`.xlsx`), CSV (UTF-8 / GBK / GB18030), PowerPoint (`.pptx`), EPUB / MOBI / AZW3, CBZ comics, Markdown, TXT, and images.
 - **Paper Templates**: Create and edit multi-page blank notebooks (lined, grid, dotted, Cornell).
 - **Dual-Layer Low-Latency Vector Ink Engine**:
@@ -141,7 +145,7 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
 - **Route Keep-Alive**: Switching tabs preserves drafts, active streaming answers, canvas state, and scroll positions.
 - **Adaptive Layouts**: Pinned 6-slot Liquid Glass bottom dock on phones (adjustable opacity and blur), centered reading flow on tablet portrait, dual-column workspace with a collapsible sidebar on tablet landscape / desktop, native `WindowInsetsCompat` adaptation for gesture vs. 3-button navigation, plus ongoing iPhone/iPad adaptation and PWA offline caching.
 - **Legacy WebView Compatibility**: Targets `Chrome 70+` / `Android System WebView 70+` with the legacy `pdfjs-dist` build, startup polyfills, and an ES5 fallback error panel.
-- **v1.2.0 Highlights**:
+- **v1.2.0 Highlights**
   - **Windows / macOS Electron Desktop**: Default 1280×800 widescreen window with single-instance lock, external links opened in the system browser, read-only `folio://app/index.html` protocol and persistent local IndexedDB; minimal secure bridge (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, exposing `window.folioDesktop` only in the main frame) and main-process native network channel `folio:net-request` (used by S3 direct requests and small read-only OneDrive fallback reads to bypass CORS).
   - **Microsoft OneDrive BYOS Sync**: Pure client-side OAuth 2.0 + PKCE (S256) with zero `client_secret`, minimal `Files.ReadWrite.AppFolder offline_access` scope (`folio-backup-latest.zip` inside AppFolder), automatic token refresh with cross-tab lock isolation, manual callback URL / authorization code paste fallback in restricted WebViews, and double-confirmed merge restore.
   - **S3-Compatible Object Storage BYOS Sync**: Lightweight pure TypeScript + Web Crypto AWS Signature V4 (no `@aws-sdk/client-s3`), 5 built-in presets, automatic native desktop transport bypassing CORS, friendly XML error code mapping, and double-confirmed restore.
@@ -293,7 +297,9 @@ Implements lightweight **AWS Signature V4** signing in pure TypeScript + Web Cry
 ## Roadmap
 
 - **v1.1.0 (Released)**: Base macOS desktop app (Electron `.dmg`), iPhone / iPad viewport & safe-area adaptation, PWA offline reading cache, and Liquid Glass bottom navigation bar with adjustable opacity/blur intensity
-- **v1.2.0 (Current · Wrapping Up)**: Windows desktop app (Electron x64 NSIS `.exe` with main-process native network bridge `folio:net-request`), dual-architecture macOS `.dmg` builds (`arm64` / `x64`) with verification, and BYOS cloud sync with **Microsoft OneDrive (PKCE AppFolder)** and **S3-compatible object storage (pure Web Crypto SigV4)**; *cross-platform startup auto-update check (`version.json` static primary + GitHub Releases API fallback) is still in progress and not yet merged into `main`*
+- **v1.2.0** — Windows x64 installer, dual-architecture macOS builds, Microsoft OneDrive and S3-compatible sync.
+- **v1.2.1** — Annotation shortcuts, pressure curves, stylus button mapping and pointer-centered zoom.
+- **v1.2.2 (source)** — Large PDFs load in chunks with continuous scrolling, thumbnail navigation and local cache controls. See GitHub Releases for available installers.
 - **v1.3.0 (Planned)**: Journaling & annotation core tools upgrade — tape tool, sticky notes, virtual ruler, selective eraser & clear-by-type, plus dotted, Cornell, weekly, and monthly vector paper templates
 
 ---

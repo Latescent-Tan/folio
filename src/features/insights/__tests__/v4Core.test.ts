@@ -77,7 +77,7 @@ function makeSampleNote(overrides: Partial<StudyNote> = {}): StudyNote {
 }
 
 describe('V4 Core Suite', () => {
-  it('Dexie v4 -> v5 真实无损升级并支持 insightCards 读写', async () => {
+  it('Dexie v4 -> v6 真实无损升级并支持 insightCards 读写', async () => {
     const dbName = `v4_upgrade_test_${Date.now()}`;
     const legacyV4 = new Dexie(dbName);
     legacyV4.version(4).stores({
@@ -120,7 +120,8 @@ describe('V4 Core Suite', () => {
 
     const upgraded = new StudyWorkbenchDB(dbName);
     await upgraded.open();
-    expect(upgraded.verno).toBe(5);
+    expect(upgraded.verno).toBe(6);
+    expect(await upgraded.pdfThumbnails.count()).toBe(0);
     expect((await upgraded.mistakes.where('uuid').equals('keep-m1').first())?.pitfall).toContain('上下限');
     expect((await upgraded.notes.where('uuid').equals('keep-n1').first())?.title).toBe('线代特征值要点');
     expect((await upgraded.voiceNotes.where('uuid').equals('keep-v1').first())?.title).toBe('微积分录播');

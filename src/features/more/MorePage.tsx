@@ -11,6 +11,7 @@ import {
   Code2,
   ExternalLink,
   Globe,
+  HardDrive,
   Info,
   KeyRound,
   Monitor,
@@ -41,10 +42,11 @@ import { registerBackHandler } from '../../platform/backHandler';
 import { SettingsPage } from '../settings/SettingsPage';
 import { SyncPage } from '../sync/SyncPage';
 import { OfflineSettings } from './OfflineSettings';
+import { ThumbnailStorageCard } from './ThumbnailStorageCard';
 import { GlassSettingsCard } from './GlassSettingsCard';
 
 export type MoreSubView = 'home' | 'api' | 'sync';
-type MoreSectionId = 'appearance' | 'language' | 'api' | 'sync' | 'about';
+type MoreSectionId = 'appearance' | 'language' | 'api' | 'sync' | 'storage' | 'about';
 
 interface MorePageProps {
   isActive: boolean;
@@ -125,11 +127,12 @@ export function MorePage({
     { id: 'language', label: t('more.navLanguage'), icon: Globe },
     { id: 'api', label: t('more.navApi'), icon: KeyRound },
     { id: 'sync', label: t('more.navSync'), icon: Cloud },
+    { id: 'storage', label: t('more.storage'), icon: HardDrive },
     { id: 'about', label: t('more.navAbout'), icon: Info },
   ];
 
   // 竖屏下展示全部主页卡片；横屏下右侧按选中分项聚焦展示（切屏绝不卸载 SettingsPage/SyncPage）
-  const showHomeCard = (sec: 'appearance' | 'language' | 'about') =>
+  const showHomeCard = (sec: 'appearance' | 'language' | 'storage' | 'about') =>
     !isLandscapeWide || activeDesktopSection === sec;
 
   // 安卓系统返回键：从「API 接入 / 云端接入」子页先退回「更多」首页，绝不直接退出 App
@@ -452,7 +455,8 @@ export function MorePage({
           </div>
         </section>
 
-        <div className={showHomeCard('appearance') ? '' : 'hidden'}>
+        <div className={showHomeCard('storage') ? 'space-y-4' : 'hidden'}>
+          {isActive && subView === 'home' && showHomeCard('storage') && <ThumbnailStorageCard />}
           <OfflineSettings />
         </div>
 

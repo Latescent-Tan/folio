@@ -8,6 +8,7 @@ import {
   type PdfDocumentRecord,
   type PdfPageAnnotationRecord,
   type PdfScratchpadRecord,
+  type PdfThumbnailRecord,
   type SlotConfig,
   type SlotId,
   type StudyNote,
@@ -23,7 +24,8 @@ import {
  * - v2：新增 pdfDocuments / pdfPageAnnotations / pdfScratchpads（保留 v1 全部数据无损升级）
  * - v3：原地扩展 pdfDocuments 多格式字段与索引
  * - v4：新增 voiceNotes（听课语音记录）与 overviewCards（可编辑信息速览图）
- * - v5（当前）：新增 insightCards（福至心灵），全部业务表统一支持软删除 tombstone 防同步复活
+ * - v5：新增 insightCards（福至心灵），全部业务表统一支持软删除 tombstone 防同步复活
+ * - v6：仅增加可重建的本地 PDF 缩略图表，旧表和同步格式均不变
  */
 export class StudyWorkbenchDB extends Dexie {
   mistakes!: Table<MistakeRecord, number>;
@@ -34,6 +36,7 @@ export class StudyWorkbenchDB extends Dexie {
   pdfDocuments!: Table<PdfDocumentRecord, number>;
   pdfPageAnnotations!: Table<PdfPageAnnotationRecord, string>;
   pdfScratchpads!: Table<PdfScratchpadRecord, string>;
+  pdfThumbnails!: Table<PdfThumbnailRecord, string>;
   voiceNotes!: Table<VoiceNoteRecord, number>;
   overviewCards!: Table<OverviewCardRecord, number>;
   insightCards!: Table<InsightCardRecord, number>;
@@ -174,6 +177,9 @@ export class StudyWorkbenchDB extends Dexie {
       insightCards:
         '++id, &uuid, category, subject, createdAt, updatedAt, syncStatus, deletedAt',
     });
+    this.version(6).stores({
+      pdfThumbnails: '&pageKey, docUuid, lastAccessedAt, byteSize',
+    });
   }
 }
 
@@ -183,29 +189,73 @@ export function makePageKey(docUuid: string, pageNumber: number): string {
 
 export const makeSectionKey = makePageKey;
 
+// A source can be replaced without changing UUID, byte length or page count. These local
+// identities never enter the user's documents or sync payloads, and survive metadata edits.
+const pdfSources = new WeakMap<StudyWorkbenchDB, Map<string, object>>();
+
+export function pdfSourceIdentity(targetDb: StudyWorkbenchDB, docUuid: string): object {
+  let sources = pdfSources.get(targetDb);
+  if (!sources) {
+    sources = new Map();
+    pdfSources.set(targetDb, sources);
+  }
+  const identity = sources.get(docUuid);
+  if (identity) return identity;
+  const next = {};
+  sources.set(docUuid, next);
+  return next;
+}
+
+export async function invalidatePdfSource(targetDb: StudyWorkbenchDB, docUuid?: string) {
+  const invalidate = () => {
+    if (docUuid === undefined) pdfSources.delete(targetDb);
+    else pdfSources.get(targetDb)?.delete(docUuid);
+  };
+  const tx = Dexie.currentTransaction;
+  if (tx) tx.on('complete', invalidate);
+  if (docUuid === undefined) await targetDb.pdfThumbnails.clear();
+  else await targetDb.pdfThumbnails.where('docUuid').equals(docUuid).delete();
+  if (!tx) invalidate();
+}
+
+/** Replacing a linked file or appending a notebook page changes the source under the same UUID. */
+export async function replaceDocumentSource(
+  id: number,
+  changes: Partial<PdfDocumentRecord> & { pdfBlob: Blob },
+  targetDb = db,
+): Promise<void> {
+  await targetDb.transaction('rw', targetDb.pdfDocuments, targetDb.pdfThumbnails, async () => {
+    const doc = await targetDb.pdfDocuments.get(id);
+    if (!doc || doc.deletedAt) return;
+    await invalidatePdfSource(targetDb, doc.uuid);
+    await targetDb.pdfDocuments.update(id, changes);
+  });
+}
+
 /**
  * 软删除文档及其关联批注/草稿：
  * 清空大体积 pdfBlob 释放本地存储，同时保留 tombstone（deletedAt），防止云同步合并时旧记录复活。
  */
-export async function deletePdfDocumentCascade(docUuid: string): Promise<void> {
+export async function deletePdfDocumentCascade(docUuid: string, targetDb = db): Promise<void> {
   const now = Date.now();
-  await db.transaction(
+  await targetDb.transaction(
     'rw',
-    [db.pdfDocuments, db.pdfPageAnnotations, db.pdfScratchpads],
+    [targetDb.pdfDocuments, targetDb.pdfPageAnnotations, targetDb.pdfScratchpads, targetDb.pdfThumbnails],
     async () => {
-      await db.pdfDocuments.where('uuid').equals(docUuid).modify({
+      await invalidatePdfSource(targetDb, docUuid);
+      await targetDb.pdfDocuments.where('uuid').equals(docUuid).modify({
         deletedAt: now,
         updatedAt: now,
         syncStatus: 'local',
         pdfBlob: new Blob([]),
         fileSizeKB: 0,
       });
-      await db.pdfPageAnnotations.where('docUuid').equals(docUuid).modify({
+      await targetDb.pdfPageAnnotations.where('docUuid').equals(docUuid).modify({
         deletedAt: now,
         updatedAt: now,
         syncStatus: 'local',
       });
-      await db.pdfScratchpads.where('docUuid').equals(docUuid).modify({
+      await targetDb.pdfScratchpads.where('docUuid').equals(docUuid).modify({
         deletedAt: now,
         updatedAt: now,
         syncStatus: 'local',
@@ -239,10 +289,11 @@ export async function deleteNotebookPageCascade(params: {
 
   await targetDb.transaction(
     'rw',
-    [targetDb.pdfDocuments, targetDb.pdfPageAnnotations, targetDb.pdfScratchpads],
+    [targetDb.pdfDocuments, targetDb.pdfPageAnnotations, targetDb.pdfScratchpads, targetDb.pdfThumbnails],
     async () => {
       const doc = await targetDb.pdfDocuments.where('uuid').equals(docUuid).first();
       if (doc && doc.id !== undefined) {
+        await invalidatePdfSource(targetDb, docUuid);
         await targetDb.pdfDocuments.update(doc.id, {
           pdfBlob: updatedBlob,
           pageCount: nextPageCount,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   createUuid,
   type AnnotationLayerId,
@@ -55,6 +55,7 @@ import {
   type TwoFingerState,
 } from '../engine/gestureController';
 import type { PdfToolMode } from './PdfToolbar';
+import { bitmapScale } from '../services/pdfRenderer';
 import { PdfElementsLayer } from './PdfElementsLayer';
 import type { CropRectLogical } from './AiCropModal';
 
@@ -74,10 +75,12 @@ interface PdfCanvasStageProps {
   scrollContainerRef: React.MutableRefObject<HTMLDivElement | null>;
   stageWrapperRef?: React.MutableRefObject<HTMLDivElement | null>;
   customBaseLayer?: React.ReactNode;
+  /** In the continuous PDF reader the bitmap is retained independently of the ink surfaces. */
+  overlayOnly?: boolean;
   baseWidth: number;
   baseHeight: number;
   scale: number;
-  onScaleChange: (nextScale: number) => void;
+  onScaleChange: (nextScale: number, clientX: number, clientY: number) => void;
   marginExpanded: boolean;
   marginRatio: number;
   tool: PdfToolMode;
@@ -130,6 +133,15 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
   // 顶层极速动态落笔层（优先 desynchronized: true）：仅画当前一笔 + 1 帧预测锋
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const liveCtxRef = useRef<CanvasRenderingContext2D | null>(null);
+  useLayoutEffect(() => {
+    const layers = [staticCanvasRef.current, liveCanvasRef.current];
+    return () => {
+      liveCtxRef.current = null;
+      for (const canvas of layers) {
+        if (canvas) canvas.width = canvas.height = 0;
+      }
+    };
+  }, []);
   const localStageWrapperRef = useRef<HTMLDivElement | null>(null);
   // 零重渲染 DOM 悬停光标 ref（直接更新 style.transform，绝不触发 React re-render）
   const hoverCursorElRef = useRef<HTMLDivElement | null>(null);
@@ -204,7 +216,8 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     if (!canvas) return false;
     const rect = canvas.getBoundingClientRect();
     if (displayW <= 1 || displayH <= 1 || rect.width <= 1 || rect.height <= 1) return false;
-    const dpr = computeSafeCanvasDpr(displayW, displayH);
+    const safeDpr = computeSafeCanvasDpr(displayW, displayH);
+    const dpr = props.overlayOnly ? bitmapScale(displayW, displayH, safeDpr) : safeDpr;
     const targetW = Math.max(1, Math.round(displayW * dpr));
     const targetH = Math.max(1, Math.round(displayH * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -280,7 +293,9 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
     props.scale,
     props.strokes,
     props.tapes,
-    props.layerVisibility,
+    props.layerVisibility.base,
+    props.layerVisibility.lecture,
+    props.layerVisibility.review,
     props.selectedStrokeIds,
     snapGuides,
     props.isActive,
@@ -946,8 +961,8 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
           midX,
           midY,
         });
-        if (transform.zoomChanged) props.onScaleChange(transform.nextScale);
         applyPanDelta(props.scrollContainerRef.current, transform.panDx, transform.panDy);
+        if (transform.zoomChanged) props.onScaleChange(transform.nextScale, midX, midY);
         pinchStateRef.current.midX = midX;
         pinchStateRef.current.midY = midY;
         pinchStateRef.current.dist = currDist;
@@ -1353,7 +1368,8 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
       onContextMenu={(e) => {
         if (stylusTempToolRef.current !== null) e.preventDefault();
       }}
-      className="light-paper-island relative mx-auto rounded-xl bg-[#FAF9F5] shadow-md ring-1 ring-black/10 transition-[filter] duration-200"
+      className={props.overlayOnly ? 'absolute inset-0' :
+        'light-paper-island relative mx-auto rounded-xl bg-[#FAF9F5] shadow-md ring-1 ring-black/10 transition-[filter] duration-200'}
       style={{
         width: displayW,
         height: displayH,
@@ -1373,7 +1389,7 @@ export function PdfCanvasStage(props: PdfCanvasStageProps) {
         </>
       )}
 
-      {props.customBaseLayer ? (
+      {props.overlayOnly ? null : props.customBaseLayer ? (
         <div className="pointer-events-none absolute top-0" style={{ left: marginPx * props.scale }}>
           {props.customBaseLayer}
         </div>

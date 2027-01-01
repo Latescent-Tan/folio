@@ -8,7 +8,7 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.2.0-0B57D0?style=flat-square" alt="Version: v1.2.0" />
+  <img src="https://img.shields.io/badge/Source-v1.2.2-0B57D0?style=flat-square" alt="源码 v1.2.2" />
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20Windows%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | Windows | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
@@ -26,6 +26,8 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 | **Windows 桌面端** | `Folio-v1.2.0-windows-x64-setup.exe` | Electron x64 NSIS 安装向导（可选安装目录、创建桌面快捷方式） |
 | **macOS 桌面端** | `Folio-v1.2.0-macos-arm64.dmg`（Apple Silicon）<br />`Folio-v1.2.0-macos-x64.dmg`（Intel） | Electron 临时签名（ad hoc），未公证；[首次打开说明](./electron/First-launch.md) |
 | **Web / PWA（含 iPhone & iPad）** | 在线访问或「添加到主屏幕」 | 浏览器直接使用，支持离线缓存与按需下载文档组件 |
+
+源码的 `public/version.json` 将当前构建标为 `unpublished`，下载链接与发布时间留空。部署 Pages 时，`build/pagesVersion.mjs` 只根据 GitHub 最新的正式 Release 生成线上 `version.json`。在新版本正式发布之前，线上继续提供上一正式版的信息。发布或撤回 Release 后会重新部署，也可手动运行 Pages 工作流同步。
 
 ### 在 iPhone 和 iPad 上[打开 Folio](https://latescent-tan.github.io/folio/)
 
@@ -107,6 +109,8 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 - **三层余额防欠费机制**：支持用量记账、欠费/限流零重试拦截，避免无意烧额度。
 
 ### 2. 多格式文档批注与空白纸张笔记本
+- **连续阅读 PDF**　打开文档后上下滚动，或点返回按钮旁的「缩略图」跳页。阅读区只渲染可见页和前后各一页。滚动和书写时，后台会暂停生成缩略图。
+- **管理预览图**　前往「更多 → 存储与数据」查看本机缓存占用。最多保留 500 张缩略图，超出时移除最久未用的图片。清理缓存后，原文档、笔记和手写批注全部保留。缩略图不会进入备份或云同步。
 - **多格式本地解析**：支持 PDF、Word（`.docx`）、Excel（`.xlsx`）、CSV（兼容 UTF-8 / GBK / GB18030）、PowerPoint（`.pptx`）、EPUB / MOBI / AZW3、CBZ 漫画、Markdown、TXT 及图片。
 - **空白纸张笔记本**：内置横线纸、方格纸、点阵纸、康奈尔笔记纸四种常用模板，支持自由增删页。
 - **双层低延迟原笔迹矢量引擎**：
@@ -141,7 +145,7 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 - **全站切页保活**：切换导航不丢草稿、生成进度与滚动位置。
 - **多形态自适应**：手机固定 6 格 Liquid Glass 底栏（支持调节不透明度与模糊强度）、平板竖屏居中阅读流、平板横屏 / 桌面宽屏双栏工作区与丝滑可收起侧边栏；Android 原生 `WindowInsetsCompat` 实时适配手势导航与经典三按键导航；持续保留 iPhone / iPad 视口适配与 PWA 离线缓存能力。
 - **老设备兼容**：构建目标兼容 `Chrome 70+` / `Android System WebView 70+`，内置 `pdfjs-dist` legacy 引擎、前置 polyfill 与 ES5 报错兜底面板。
-- **v1.2.0 里程碑亮点**：
+- **v1.2.0 里程碑亮点**
   - **Windows / macOS Electron 桌面端**：1280×800 默认宽屏窗口与单实例锁、外链交由系统浏览器打开、`folio://app/index.html` 只读协议与本地 IndexedDB 持久化；最小安全桥接（`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`，仅主框架暴露 `window.folioDesktop`）与主进程原生网络通道 `folio:net-request`（供 S3 直连与 OneDrive 小体积只读请求降级绕过 CORS）。
   - **Microsoft OneDrive BYOS 云同步**：OAuth 2.0 + PKCE（S256）零 `client_secret`，仅申请 `Files.ReadWrite.AppFolder offline_access` 专属目录权限，支持令牌自动刷新、跨标签页刷新锁隔离、受限环境手动粘贴回调网址/授权码兜底及二次确认合并恢复。
   - **S3 兼容对象存储 BYOS 云同步**：纯 TypeScript + Web Crypto API 实现轻量 AWS Signature V4（零 `@aws-sdk/client-s3` 依赖），内置五大服务商预设，桌面端自动走原生通道绕过 CORS，内置 XML 错误码友好映射与恢复二次确认。
@@ -293,7 +297,9 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 ## 版本路线图（Roadmap）
 
 - **v1.1.0（已发布）**：上线 macOS 桌面端基础版（Electron `.dmg`）、iPhone / iPad 视口与安全区适配、PWA 离线阅读缓存以及液态玻璃（Liquid Glass）底栏与透明度/模糊强度调节
-- **v1.2.0（当前版本 · 即将收尾发布）**：Windows 桌面端上线（Electron x64 NSIS `.exe` 与主进程原生网络桥接 `folio:net-request`）、macOS 双架构（`arm64` / `x64`）`.dmg` 构建与校验、BYOS 云同步正式接入 **Microsoft OneDrive（PKCE AppFolder）** 与 **S3 兼容对象存储（纯 Web Crypto SigV4）**；*全平台启动自动检查更新（`version.json` 静态源优先 + GitHub Releases API 兜底）正在收尾接入中，尚未合入主分支*
+- **v1.2.0**　新增 Windows x64 安装向导、macOS 双架构构建，以及 Microsoft OneDrive 和 S3 兼容存储同步。
+- **v1.2.1**　增加批注快捷键、压感曲线、笔身按键映射与指针中心缩放。
+- **v1.2.2（源码）**　支持大 PDF 分段读取、连续翻页、缩略图跳页与本机缓存管理。安装包以 GitHub Releases 页面为准。
 - **v1.3.0（计划中）**：手账与批注核心工具升级，新增胶带工具、便签工具、虚拟直尺、选择性橡皮擦 & 按类型清空，以及点阵/康奈尔/周计划/月计划矢量纸张模板
 
 ---
