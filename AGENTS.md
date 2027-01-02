@@ -1,6 +1,6 @@
 # Folio — AGENTS.md（项目全貌与工程规范）
 
-> 更新时间：2026-12-30  
+> 更新时间：2027-01-02  
 > 用途：供人类协作者或任意 AI 编码代理快速理解 Folio 架构、工程红线、跨端构建方式与当前版本基线。
 
 ---
@@ -21,25 +21,26 @@
   - 文档与渲染：`pdfjs-dist`（legacy）、`pdf-lib`、`perfect-freehand`、`KaTeX`、`ExcelJS`、`docx-preview`、`pptx-preview`、`foliate-js`、`@p10node/office-engine`（按需懒加载）、`jszip`、`DOMPurify`、`html-to-image`、`lucide-react`
 - **6 大核心模块与统一导航顺序**（手机/平板竖屏固定 6 格 Liquid Glass 底栏，横屏/桌面左侧可收起侧栏）：
   1. `Snap & Solve`（拍题答疑）：BYOK 多槽位 SSE 流式解析、启发引导/速通模式、图片轻压缩（≤1280px）、KaTeX 公式排版、追问归档错题卡。
-  2. `Document Studio`（文档批注中心）：多格式文档本地解析 + 4 种空白纸张笔记本（横线/方格/点阵/康奈尔）、双层低延迟矢量手写引擎、真实压感/倾角/防误触、零形变精准橡皮擦、几何图形识别、32 色预设 + HSV 调色盘、`pdf-lib` 导出。
+  2. `Document Studio`（文档批注中心）：多格式文档本地解析 + 4 种空白纸张笔记本（横线/方格/点阵/康奈尔）、双层低延迟矢量手写引擎、真实压感/倾角/防误触、键盘快捷键体系（输入态/IME 防冲突、`?`/`F1` 速查弹窗）、数位板压感曲线/侧键映射/零重渲染悬停光标、指针中心缩放与中键平移、大 PDF（>4 MiB）分块加载与连续阅读视口虚拟化、两级 LRU 缩略图缓存（上限 500 张）、零形变精准橡皮擦、几何图形识别、32 色预设 + HSV 调色盘、`pdf-lib` 导出。
   3. `Insights`（福至心灵）：纯文字摘要分析错题与笔记（不传原图省 Token），生成重复踩坑/跨章节相通/优先复习建议卡片并支持跳回原处；无 Key 时提供离线演示。
   4. `Voice & Cards`（语音与卡片）：本地音频导入与基础实时录音转写（OpenAI `/audio/transcriptions`）、AI 提炼重点/考点/可持久化待办清单、双击可编辑的信息速览图与高清 PNG 导出。
   5. `Notes & Vault`（错题与笔记库）：多维筛选、薄弱点雷达、掌握度统计、学习笔记、离线 `.zip` 全量备份恢复（兼容旧 V1 `.json`）。
-  6. `More`（更多）：外观主题（跟随系统/浅色/深色）、Liquid Glass 透明度与模糊调节、五国语言开关 + AI 回复跟随界面语言、API 接入子页、云端接入子页（Google Drive PKCE、通用 WebDAV、S3 兼容对象存储 SigV4、Microsoft OneDrive PKCE）、Beta 笔迹诊断开关、版本与开源许可。
+  6. `More`（更多）：外观主题（跟随系统/浅色/深色）、Liquid Glass 透明度与模糊调节、五国语言开关 + AI 回复跟随界面语言、API 接入子页、云端接入子页（Google Drive PKCE、通用 WebDAV、S3 兼容对象存储 SigV4、Microsoft OneDrive PKCE）、存储与数据分项（缩略图缓存管理、本地快照与版本历史、`.folio-pack` 生态素材库）、Beta 笔迹诊断开关、版本与开源许可。
 
 ---
 
 ## 2. 当前版本基线与路线图
 
-- **已发布基线（`v1.1.0`）**：
-  - 根 `package.json` 版本为 `1.1.0`，Android 同签名升级包已上线，macOS Electron `.dmg` 构建工作流已配置。
-  - 已完成五语（`zh-CN` / `zh-TW` / `en` / `fr` / `ru`）全量国际化对齐、iPhone / iPad 视口与安全区适配、PWA 离线阅读缓存（GitHub Pages 部署：`https://latescent-tan.github.io/folio/`）、Liquid Glass 底栏与透明度/模糊强度调节。
-- **已合入 `main` 的 `v1.2.0` 能力**：
-  - Windows 桌面端支持（Electron NSIS `x64` 安装包、`build/icon.ico` / `build/icon.icns`、`window.folioDesktop` 原生桥接与单测）。
-  - S3 兼容对象存储 BYOS 同步（`S3SyncCard.tsx` + 纯 Web Crypto `s3SigV4.ts`，支持阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO / 自定义 S3）。
-  - Microsoft OneDrive BYOS 同步（`OneDriveCard.tsx` + `onedriveAuth.ts` + `onedriveClient.ts`，纯客户端 OAuth 2.0 PKCE AppFolder 目录与跨进程刷新隔离）。
+- **当前源码基线（`v1.2.3`，PR #19 已合入 `main`）**：
+  - 根 `package.json`、`electron/app/package.json`、`android/app/build.gradle`（`versionCode 14`）、`vite.config.ts` 与 `src/config/appInfo.ts` 已全部对齐为 `1.2.3`。
+  - `public/version.json` 在 `main` 分支保持 `status: "unpublished"`（`publishedAt` / `releaseUrl` 留空，由 `build/pagesVersion.test.mjs` 断言守卫）；GitHub Actions 工作流 `deploy-pages.yml` 在 `push main`、`release` 事件或手动触发时运行 `build/pagesVersion.mjs`，自动拉取 GitHub 最新正式稳定 Release 并生成线上 `dist/version.json`。
+- **历史里程碑（已合入 `main`）**：
+  - `v1.1.0`：Android 同签名升级包、macOS Electron `.dmg` 构建工作流、五语（`zh-CN` / `zh-TW` / `en` / `fr` / `ru`）国际化对齐、iPhone / iPad 视口与安全区适配、PWA 离线阅读缓存（GitHub Pages 部署：`https://latescent-tan.github.io/folio/`）、Liquid Glass 底栏与透明度/模糊强度调节。
+  - `v1.2.0`：Windows 桌面端支持（Electron NSIS `x64` 安装包、`build/icon.ico` / `build/icon.icns`、`window.folioDesktop` 原生桥接与单测）、S3 兼容对象存储 BYOS 同步（`S3SyncCard.tsx` + 纯 Web Crypto `s3SigV4.ts`）与 Microsoft OneDrive BYOS 同步（`OneDriveCard.tsx` + `onedriveAuth.ts` + `onedriveClient.ts`，纯客户端 OAuth 2.0 PKCE AppFolder 目录与跨进程刷新隔离）。
+  - `v1.2.1`（PR #17）：文档批注键盘快捷键体系（输入态/IME 防冲突与 `?`/`F1` 速查弹窗）、数位板压感灵敏度曲线（柔和/标准/偏硬）、笔身侧键/尾端映射持久化、DOM `ref` 零重渲染悬停光标、指针中心平滑缩放与鼠标中键拖拽平移。
+  - `v1.2.2`（PR #18）：大 PDF（>4 MiB）`PDFDataRangeTransport` 分块读取、连续阅读视口虚拟化与离屏 `<canvas>` 显存释放、渲染并发队列（交互时暂停后台任务）、缩略图侧栏虚拟化与两级 LRU 缓存（内存 32 + IndexedDB `pdfThumbnails` 上限 500 张）、删文档/换源/删页联动清理及「更多 → 存储与数据」缓存管理入口。
+  - `v1.2.3`（PR #19）：通用 WebDAV 同步完善（AES-GCM 不可导出密钥独立库加密或会话内存降级 + Electron 原生 `PROPFIND`/`MKCOL`/`PUT`/`GET` 通道绕过 CORS）、本地定时与恢复前保护快照（`localSnapshots` 索引 + `localSnapshotPayloads` 独立负载表，最多保留 7 份自动/恢复前快照且保护手动快照）、`.folio-pack` 统一生态分享包（ZIP32 防穿越预检、体积/解压上限、魔数与尺寸校验、SVG 严格白名单重写消毒，导出严格隔离笔记/错题/密钥）。
 - **后续路线图（与 `README.md` / `README_EN.md` 同步）**：
-  - `v1.2.0`（收尾中）：Windows `.exe` 安装包、OneDrive / S3 同步及全平台启动自动检查更新（`version.json` 静态源优先 + GitHub Releases API 兜底）。
   - `v1.3.0`（计划中）：手账与批注核心工具升级（胶带工具、便签工具、虚拟直尺、选择性橡皮擦 & 按类型清空，以及点阵/康奈尔/周计划/月计划矢量纸张模板）。
 
 ---
@@ -72,7 +73,7 @@
 # 安装、开发、单测与 Web / PWA 构建
 pnpm install
 pnpm dev
-pnpm test          # Vitest：当前基线 23 个测试文件 / 343 个用例全部通过
+pnpm test          # Vitest：当前基线 31 个测试文件 / 434 个用例全部通过
 pnpm build         # tsc --noEmit && vite build
 # GitHub Pages 子路径构建校验
 $env:VITE_BASE='/folio/'; pnpm build; Remove-Item Env:VITE_BASE
@@ -122,6 +123,11 @@ Set-Location 'c:\Users\lenovo\Desktop\studyworkbench\android'
 | 更多 / API 设置 / 云同步 UI | `src/features/more/MorePage.tsx`、`src/features/settings/`、`src/features/sync/SyncPage.tsx` |
 | S3 兼容对象存储（SigV4） | `src/features/sync/S3SyncCard.tsx`、`src/features/sync/s3SigV4.ts` |
 | Microsoft OneDrive（PKCE） | `src/features/sync/OneDriveCard.tsx`、`src/features/sync/onedriveAuth.ts`、`src/features/sync/onedriveClient.ts` |
-| 同步注册表、序列化与适配器 | `src/services/sync/syncRegistry.ts`、`syncSerializer.ts`、`providers/googleDriveProvider.ts`、`providers/webdavProvider.ts` |
+| 同步注册表、序列化与适配器 | `src/services/sync/syncRegistry.ts`、`syncSerializer.ts`、`providers/googleDriveProvider.ts`、`providers/webdavProvider.ts`、`webdavCredentialStore.ts` |
+| 快捷键与数位板适配（v1.2.1） | `src/features/pdf-studio/engine/shortcuts.ts`、`hooks/usePdfStudioShortcuts.ts`、`components/ShortcutHelpModal.tsx`、`engine/stylusEngine.ts`、`engine/viewportInteraction.ts`、`hooks/useStudioViewport.ts` |
+| 大文件虚拟化与缩略图缓存（v1.2.2） | `src/features/pdf-studio/hooks/usePdfViewport.ts`、`services/pdfRenderer.ts`、`services/pdfRenderQueue.ts`、`services/pdfThumbnailCache.ts`、`components/PdfThumbnailSidebar.tsx`、`src/features/more/ThumbnailStorageCard.tsx` |
+| 本地快照与恢复保护（v1.2.3） | `src/services/snapshots/snapshotService.ts`、`restoreGuard.ts`、`src/hooks/useDailySnapshotScheduler.ts`、`src/features/more/SnapshotHistoryCard.tsx` |
+| `.folio-pack` 生态分享包（v1.2.3） | `src/services/packs/packService.ts`、`zipGuard.ts`、`validators.ts`、`src/features/packs/PackManagerModal.tsx` |
+| 版本清单与 Pages 注入 | `public/version.json`、`build/pagesVersion.mjs`、`build/pagesVersion.test.mjs` |
 | Android 原生工程与传输层 | `android/app/build.gradle`、`android/local.properties`、`src/platform/transport.ts` |
 | 核心单测 | `src/i18n/__tests__/i18nAndMore.test.ts`、`src/features/sync/__tests__/`、`src/features/insights/__tests__/v4Core.test.ts` |

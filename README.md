@@ -8,23 +8,23 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Source-v1.2.2-0B57D0?style=flat-square" alt="源码 v1.2.2" />
+  <img src="https://img.shields.io/badge/Source-v1.2.3-0B57D0?style=flat-square" alt="源码 v1.2.3" />
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20Windows%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | Windows | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
 > **核心特性** · **本地优先**（IndexedDB） · **MIT 开源免费** · **BYOK / BYOS**（自带密钥与存储，无强制中心服务器） · 兼容 **Android System WebView 70+** · 五语国际化（`zh-CN` / `zh-TW` / `en` / `fr` / `ru`）
 
-### 多端下载与支持矩阵（v1.2.0）
+### 多端下载与支持矩阵（v1.2.3）
 
 - **全平台安装包入口**：[GitHub Releases（latest）](https://github.com/Latescent-Tan/folio/releases/latest)
 - **Web / PWA 在线入口**：[https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/)
 
 | 平台 | 分发形态与产物命名 | 架构 / 兼容说明 |
 | :--- | :--- | :--- |
-| **Android** | `Folio-v1.2.0-android.apk` | Capacitor 7 + OkHttp 4，兼容 WebView 70+，支持沿用同签名覆盖升级 |
-| **Windows 桌面端** | `Folio-v1.2.0-windows-x64-setup.exe` | Electron x64 NSIS 安装向导（可选安装目录、创建桌面快捷方式） |
-| **macOS 桌面端** | `Folio-v1.2.0-macos-arm64.dmg`（Apple Silicon）<br />`Folio-v1.2.0-macos-x64.dmg`（Intel） | Electron 临时签名（ad hoc），未公证；[首次打开说明](./electron/First-launch.md) |
+| **Android** | `Folio-v1.2.3-android.apk` | Capacitor 7 + OkHttp 4，兼容 WebView 70+，支持沿用同签名覆盖升级 |
+| **Windows 桌面端** | `Folio-v1.2.3-windows-x64-setup.exe` | Electron x64 NSIS 安装向导（可选安装目录、创建桌面快捷方式） |
+| **macOS 桌面端** | `Folio-v1.2.3-macos-arm64.dmg`（Apple Silicon）<br />`Folio-v1.2.3-macos-x64.dmg`（Intel） | Electron 临时签名（ad hoc），未公证；[首次打开说明](./electron/First-launch.md) |
 | **Web / PWA（含 iPhone & iPad）** | 在线访问或「添加到主屏幕」 | 浏览器直接使用，支持离线缓存与按需下载文档组件 |
 
 源码的 `public/version.json` 将当前构建标为 `unpublished`，下载链接与发布时间留空。部署 Pages 时，`build/pagesVersion.mjs` 只根据 GitHub 最新的正式 Release 生成线上 `version.json`。在新版本正式发布之前，线上继续提供上一正式版的信息。发布或撤回 Release 后会重新部署，也可手动运行 Pages 工作流同步。
@@ -109,8 +109,9 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
 - **三层余额防欠费机制**：支持用量记账、欠费/限流零重试拦截，避免无意烧额度。
 
 ### 2. 多格式文档批注与空白纸张笔记本
-- **连续阅读 PDF**　打开文档后上下滚动，或点返回按钮旁的「缩略图」跳页。阅读区只渲染可见页和前后各一页。滚动和书写时，后台会暂停生成缩略图。
-- **管理预览图**　前往「更多 → 存储与数据」查看本机缓存占用。最多保留 500 张缩略图，超出时移除最久未用的图片。清理缓存后，原文档、笔记和手写批注全部保留。缩略图不会进入备份或云同步。
+- **大 PDF 分块加载与连续阅读（v1.2.2）**　超过 4 MiB 的 PDF 自动通过 `PDFDataRangeTransport` 分块读取。阅读区仅挂载可见页及前后各一页，滑出视口后保留精确高度并释放离屏 `<canvas>` 显存；滚动与书写时后台自动暂停生成缩略图。
+- **缩略图侧栏虚拟化与两级缓存（v1.2.2）**　侧栏仅渲染可视区页码并按低倍率异步编码 JPEG；采用内存 `Map`（32 张）+ IndexedDB `pdfThumbnails`（上限 500 张）两级 LRU 缓存，删文档/换源文件/删页联动清理。前往「更多 → 存储与数据」可查看占用并安全清理缓存，不会误删原文档、笔记、笔迹或素材库。
+- **键盘快捷键与数位板深度适配（v1.2.1）**　支持 `V`/`P`/`H`/`E`/`S`/`T` 工具切换、按住 `Space` 临时抓手平移、`Ctrl/Cmd+Z` / `Shift+Z` / `Y` 撤销重做、`Ctrl/Cmd+=/−/0` 缩放、`[`/`]` 调粗细、`PageUp`/`PageDown` 或方向键翻页及 `?`/`F1` 速查弹窗（输入态与 IME 组合态自动防冲突）；支持柔和/标准/偏硬三档压感曲线、笔身侧键/尾端映射持久化、纯 DOM `ref` 零重渲染悬停光标、`Ctrl/Cmd+滚轮` 指针中心平滑缩放与鼠标中键拖拽平移。
 - **多格式本地解析**：支持 PDF、Word（`.docx`）、Excel（`.xlsx`）、CSV（兼容 UTF-8 / GBK / GB18030）、PowerPoint（`.pptx`）、EPUB / MOBI / AZW3、CBZ 漫画、Markdown、TXT 及图片。
 - **空白纸张笔记本**：内置横线纸、方格纸、点阵纸、康奈尔笔记纸四种常用模板，支持自由增删页。
 - **双层低延迟原笔迹矢量引擎**：
@@ -137,6 +138,8 @@ Folio 是一款本地优先（Local-First）、支持自带密钥（BYOK）与�
   - **Microsoft OneDrive**（OAuth 2.0 PKCE，零 `client_secret`，仅访问专属 AppFolder）
   - **S3 兼容对象存储**（纯 TypeScript + Web Crypto SigV4，支持阿里云 OSS / 腾讯云 COS / Cloudflare R2 / MinIO / 自定义 S3）
 - 支持基于 `updatedAt` 与 `deletedAt` 软删除的智能合并，大体积原文档二进制默认不同步（可按需开启），缺少原文件时支持占位提示与原地重新关联。
+- **本地定时快照与版本历史（v1.2.3）**：IndexedDB 采用轻量索引表 `localSnapshots` 与独立负载表 `localSnapshotPayloads` 分离存储；默认开启每日本地空闲自动快照（可切换为「每次云端恢复前创建」），最多保留最近 7 份自动/恢复前快照并永久保护手动快照；「更多 → 存储与数据」支持立即创建、导出单份 `.zip`、删除与一键恢复（恢复前强制先创建 `pre-restore` 回滚点并二次确认）。
+- **`.folio-pack` 统一生态分享包（v1.2.3）**：基于 `.zip`（`manifest.json` + `assets/`）的独立素材包与本地素材库（`packAssets`），在「更多 → 存储与数据」、批注工具栏与模板/封面选择器均提供入口，支持模板/贴纸元素/封面导入导出与「跳过 / 保留两者（自动重命名）」冲突处理。导入时执行原始 ZIP32 防穿越预检、体积/解压上限（32 MiB 包 / 64 MiB 解压 / 8 MiB 单文件）、魔数尺寸解码校验与 SVG 严格白名单重写消毒；导出严格隔离笔记、错题与任何密钥/密码。
 - 支持复用 `jszip` 的离线 `.zip` 全量备份与恢复，且覆盖恢复时**绝不清空本机 API Key 与网盘配置**。
 
 ### 6. 现代界面与多端适配
@@ -207,13 +210,13 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 | 表单字段 | 坚果云示例 | 说明 |
 | :--- | :--- | :--- |
 | **服务器地址** | `https://dav.jianguoyun.com/dav/` | 以 `https://` 或 `http://` 开头 |
-| **同步文件夹路径** | `/Folio` | 远端目录（测试/上传时自动通过 `MKCOL` 创建） |
+| **同步文件夹路径** | `/Folio/` | 远端目录（测试/上传时自动逐级 `PROPFIND` 校验并按需 `MKCOL` 创建） |
 | **用户名** | 你的坚果云登录邮箱 | 或 NAS / Nextcloud 账号 |
-| **应用密码** | 第三方应用专用密码 | **必须**在「账户信息 → 安全选项 → 第三方应用管理」生成独立应用密码，**不要填登录密码** |
+| **应用密码** | 第三方应用专用密码 | **必须**在「账户信息 → 安全选项 → 第三方应用管理」生成独立应用密码，**不要填登录密码**；本机密码经不可导出 AES-GCM 密钥加密存独立库（不支持环境自动降级为仅当前会话内存保留） |
 
 - 协议方法：底层统一走 `PROPFIND`（Depth 0）/ `MKCOL` / `PUT` / `GET`（HTTP Basic Auth），不硬编码任何私有网盘接口。
 - 填写完成后点击 **保存本地配置 → 测试连接**。
-- **跨域（CORS）提示**：在**网页端**直连 WebDAV 时可能被浏览器安全策略拦截，这是正常现象；安装 **Android APK** 后由 `NativeHttp` 原生通道直连即可畅通无阻（网页端可先使用同页的离线 `.zip` 备份或 S3 桌面原生直连方案）。
+- **跨端通道与跨域（CORS）提示**：在 **Electron 桌面端**优先经 `window.folioDesktop.netRequest` 主进程原生通道直连绕过 CORS；在 **Android APK** 经 `NativeHttp` 原生通道直连；在**网页端**直连 WebDAV 若被浏览器 CORS 拦截，可改用桌面/Android 原生端或同页离线 `.zip` 备份中转。
 
 </details>
 
@@ -298,8 +301,9 @@ Folio 所有 AI 与云同步能力均采用**自带密钥（BYOK）/ 自带网�
 
 - **v1.1.0（已发布）**：上线 macOS 桌面端基础版（Electron `.dmg`）、iPhone / iPad 视口与安全区适配、PWA 离线阅读缓存以及液态玻璃（Liquid Glass）底栏与透明度/模糊强度调节
 - **v1.2.0**　新增 Windows x64 安装向导、macOS 双架构构建，以及 Microsoft OneDrive 和 S3 兼容存储同步。
-- **v1.2.1**　增加批注快捷键、压感曲线、笔身按键映射与指针中心缩放。
-- **v1.2.2（源码）**　支持大 PDF 分段读取、连续翻页、缩略图跳页与本机缓存管理。安装包以 GitHub Releases 页面为准。
+- **v1.2.1（已合入）**：文档批注键盘快捷键体系（输入态/IME 防冲突与 `?`/`F1` 速查弹窗）、数位板压感曲线/侧键映射持久化、DOM `ref` 零重渲染悬停光标、指针中心平滑缩放与中键平移。
+- **v1.2.2（已合入）**：大 PDF（>4 MiB）分块读取、连续阅读视口虚拟化与离屏显存释放、并发渲染队列、缩略图侧栏虚拟化与两级 LRU 缓存（上限 500 张）及「更多 → 存储与数据」缓存管理入口。
+- **v1.2.3（当前源码）**：WebDAV 本机凭据 AES-GCM 加密与 Electron 原生直连、本地定时快照与恢复前保护点（独立负载表）、`.folio-pack` 统一生态分享包（ZIP32 防穿越预检 + SVG 白名单消毒）。正式安装包以 GitHub Releases 页面为准。
 - **v1.3.0（计划中）**：手账与批注核心工具升级，新增胶带工具、便签工具、虚拟直尺、选择性橡皮擦 & 按类型清空，以及点阵/康奈尔/周计划/月计划矢量纸张模板
 
 ---
@@ -313,22 +317,24 @@ folio/
 ├── build/                   # 桌面端图标（icon.ico / icon.icns）与 PWA / SW 构建脚本
 ├── docs/screenshots/        # README 预览截图与动态演示
 ├── electron/                # Electron 主进程、预加载脚本、安全网络桥接与桌面端单测
+├── public/                  # 静态资源、offline pdfjs 资源与 version.json 候选清单
 └── src/
     ├── config/              # 版本元信息注入与开源许可清单
     ├── db/                  # Dexie (IndexedDB) 数据库与类型定义
     ├── features/
     │   ├── snap-solve/      # 拍题答疑
-    │   ├── pdf-studio/      # 多格式文档批注与空白纸张笔记本
+    │   ├── pdf-studio/      # 多格式文档批注、快捷键/数位板、连续阅读与缩略图缓存
     │   ├── insights/        # 福至心灵跨笔记关联洞察
     │   ├── voice-studio/    # 语音笔记与转写
     │   ├── overview-card/   # 可编辑信息速览图
+    │   ├── packs/           # .folio-pack 生态分享包与素材库弹窗
     │   ├── vault/           # 错题与笔记库、离线 ZIP 备份
     │   ├── sync/            # BYOS 云端接入（Google Drive / WebDAV / OneDrive / S3）
     │   ├── settings/        # BYOK 多槽位 API 接入与余额保护
-    │   └── more/            # 外观、液态玻璃、语言与关于页
+    │   └── more/            # 外观、液态玻璃、语言、存储与快照、关于页
     ├── i18n/                # 五语国际化词典与测试
     ├── platform/            # 跨端网络传输、文件导出与旧 WebView 兼容
-    ├── services/            # 备份序列化、同步注册表与适配器
+    ├── services/            # 备份序列化、同步适配器、本地快照、生态包与隐私脱敏（snapshots/packs/privacy）
     └── types/               # 共享类型契约（含 folioDesktop.d.ts）
 ```
 
