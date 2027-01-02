@@ -8,23 +8,23 @@ Folio is a local-first, BYOK (Bring Your Own Key) and BYOS (Bring Your Own Stora
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0B57D0?style=flat-square" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Source-v1.2.2-0B57D0?style=flat-square" alt="Source v1.2.2" />
+  <img src="https://img.shields.io/badge/Source-v1.2.3-0B57D0?style=flat-square" alt="Source v1.2.3" />
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20iOS%20%26%20iPadOS%20PWA%20%7C%20Android%20%7C%20Windows%20%7C%20macOS-34A853?style=flat-square" alt="Platform: Web | iOS &amp; iPadOS PWA | Android | Windows | macOS" />
   <img src="https://img.shields.io/badge/Built%20with-Antigravity%2C%20Gemini%20%26%20GPT-6E56CF?style=flat-square" alt="Built with: Antigravity, Gemini &amp; GPT" />
 </p>
 
 > **Core Principles** · **Local-First** (IndexedDB) · **MIT Open-Source** · **BYOK / BYOS** (no mandatory central server) · **Android System WebView 70+** · **5 Languages** (`zh-CN` / `zh-TW` / `en` / `fr` / `ru`)
 
-### Download & Platform Matrix (v1.2.0)
+### Download & Platform Matrix (v1.2.3)
 
 - **All-Platform Installers**: [GitHub Releases (latest)](https://github.com/Latescent-Tan/folio/releases/latest)
 - **Web / PWA Online App**: [https://latescent-tan.github.io/folio/](https://latescent-tan.github.io/folio/)
 
 | Platform | Distribution / Artifact Name | Architecture & Compatibility |
 | :--- | :--- | :--- |
-| **Android** | `Folio-v1.2.0-android.apk` | Capacitor 7 + OkHttp 4, WebView 70+, same-signature upgrade supported |
-| **Windows Desktop** | `Folio-v1.2.0-windows-x64-setup.exe` | Electron x64 NSIS setup wizard (custom install path & desktop shortcut) |
-| **macOS Desktop** | `Folio-v1.2.0-macos-arm64.dmg` (Apple Silicon)<br />`Folio-v1.2.0-macos-x64.dmg` (Intel) | Electron ad-hoc signed, not notarized; [first-launch guide](./electron/First-launch.md) |
+| **Android** | `Folio-v1.2.3-android.apk` | Capacitor 7 + OkHttp 4, WebView 70+, same-signature upgrade supported |
+| **Windows Desktop** | `Folio-v1.2.3-windows-x64-setup.exe` | Electron x64 NSIS setup wizard (custom install path & desktop shortcut) |
+| **macOS Desktop** | `Folio-v1.2.3-macos-arm64.dmg` (Apple Silicon)<br />`Folio-v1.2.3-macos-x64.dmg` (Intel) | Electron ad-hoc signed, not notarized; [first-launch guide](./electron/First-launch.md) |
 | **Web / PWA (incl. iPhone & iPad)** | Direct browser access or Add to Home Screen | Offline caching & on-demand downloadable document tools |
 
 The source file `public/version.json` marks the build as `unpublished` and leaves the release URL and date empty. During Pages deployment, `build/pagesVersion.mjs` generates the public feed from the latest stable GitHub release. The feed keeps the previous release until the next one is published. Publishing or withdrawing a release triggers a refresh. You can also run the Pages workflow manually.
@@ -109,8 +109,9 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
 - **Three-Tier Billing Guard**: Usage logging and zero-retry interception on quota/rate-limit/auth errors to help prevent accidental API spend.
 
 ### 2. Multi-Format Document Studio & Blank Paper Notebooks
-- **Continuous PDF reading** — Scroll through the document or select **Thumbnails** beside the back button to jump to a page. Folio renders the visible pages and one page on each side. Thumbnail generation pauses while you scroll or write.
-- **Local previews** — Open **More → Storage and data** to check or clear the cache. Folio keeps up to 500 thumbnails and evicts the least recently used ones first. Your documents, notes and handwriting remain intact. Previews stay out of backups and cloud sync.
+- **Large PDF Range Loading & Continuous Reading (v1.2.2)** — PDFs larger than 4 MiB load in chunks via `PDFDataRangeTransport`. The reader only mounts visible pages plus one buffer page on each side, preserving exact layout heights while releasing off-screen `<canvas>` memory; background thumbnail jobs pause automatically while scrolling or writing.
+- **Virtualized Thumbnail Sidebar & Two-Tier LRU Cache (v1.2.2)** — The sidebar renders only visible rows using async low-resolution JPEGs cached across an in-memory `Map` (32 entries) and IndexedDB `pdfThumbnails` (capped at 500 entries), automatically invalidated on document delete, source replacement, or page deletion. Open **More → Storage and data** to inspect or safely clear the cache without touching documents, notes, ink, or asset packs.
+- **Keyboard Shortcuts & Stylus Adaptation (v1.2.1)** — Supports `V`/`P`/`H`/`E`/`S`/`T` tool keys, hold-`Space` temporary pan, `Ctrl/Cmd+Z` / `Shift+Z` / `Y` undo/redo, `Ctrl/Cmd+=/−/0` zoom, `[`/`]` brush size, `PageUp`/`PageDown` or arrow page navigation, and a `?`/`F1` cheat-sheet modal (guarded against input focus and IME composition); includes soft/standard/firm pressure curves, persisted barrel/tail button mapping, zero-rerender DOM `ref` hover cursor, pointer-centered `Ctrl/Cmd+Wheel` zoom, and middle-button drag pan.
 - **Local Multi-Format Parsing**: PDF, Word (`.docx`), Excel (`.xlsx`), CSV (UTF-8 / GBK / GB18030), PowerPoint (`.pptx`), EPUB / MOBI / AZW3, CBZ comics, Markdown, TXT, and images.
 - **Paper Templates**: Create and edit multi-page blank notebooks (lined, grid, dotted, Cornell).
 - **Dual-Layer Low-Latency Vector Ink Engine**:
@@ -137,6 +138,8 @@ Updates take effect after you close all Folio windows and reopen the app. Check 
   - **Microsoft OneDrive** (OAuth 2.0 PKCE, zero `client_secret`, scoped to AppFolder only)
   - **S3-Compatible Object Storage** (pure TypeScript + Web Crypto SigV4 for Alibaba Cloud OSS / Tencent Cloud COS / Cloudflare R2 / MinIO / custom S3)
 - Smart merge using `updatedAt` and `deletedAt` tombstones. Large source document binaries are optional (disabled by default); missing originals show a friendly placeholder with one-click local re-linking.
+- **Local Scheduled Snapshots & Version History (v1.2.3)**: Separates lightweight metadata (`localSnapshots`) from large ZIP blobs (`localSnapshotPayloads`) in IndexedDB. Auto-snapshots default to ON (daily idle or before each cloud restore), retain up to 7 auto/pre-restore snapshots while protecting manual snapshots, and expose create/export/delete/restore in **More → Storage and data** with a mandatory `pre-restore` rollback point and double confirmation before restoring.
+- **`.folio-pack` Unified Ecosystem Packs (v1.2.3)**: ZIP-based `.folio-pack` archive (`manifest.json` + `assets/`) and isolated `packAssets` library accessible from **More → Storage and data**, the annotation toolbar, and template/cover pickers, supporting `skip` and `keep_both` (auto-rename) conflict handling. Imports enforce raw ZIP32 traversal/symlink preflight checks, size/decompression caps (32 MiB zip / 64 MiB uncompressed / 8 MiB per asset), magic-byte dimension/decode checks, and strict allow-listed SVG rewriting/sanitization; exports never include notes, mistakes, or credentials.
 - Offline full `.zip` backup and restore powered by `jszip`. Restoring/overwriting **never wipes local API keys or cloud credentials**.
 
 ### 6. Themes, i18n & Multi-Device Polish
@@ -207,13 +210,13 @@ Example parameters for **Jianguoyun** (`坚果云`) or any standard WebDAV serve
 | Field | Jianguoyun Example | Notes |
 | :--- | :--- | :--- |
 | **Server URL** | `https://dav.jianguoyun.com/dav/` | Must start with `https://` or `http://` |
-| **Remote Folder Path** | `/Folio` | Auto-created via `MKCOL` if missing |
+| **Remote Folder Path** | `/Folio/` | Checked hierarchically via `PROPFIND` and auto-created via `MKCOL` if missing |
 | **Username** | Your account email / NAS user | Standard WebDAV Basic Auth username |
-| **App Password** | Dedicated third-party app password | Generate an independent **app password** in security settings — **do not** use your main login password |
+| **App Password** | Dedicated third-party app password | Generate an independent **app password** in security settings — **do not** use your main login password. Stored encrypted with a non-extractable AES-GCM key in a dedicated vault DB (or session memory only where Web Crypto/IndexedDB is unavailable) |
 
 - Uses standard `PROPFIND` (Depth 0), `MKCOL`, `PUT`, and `GET` calls without hardcoding private vendor APIs.
 - Click **Save Local Config → Test Connection** after filling the fields.
-- **CORS Note**: Web browsers may block direct WebDAV requests due to CORS policies. Installing the **Android APK** routes traffic through `NativeHttp` to connect directly; on the web, you can use the offline `.zip` backup on the same page or S3 desktop direct sync.
+- **Transport & CORS Note**: On **Electron desktop**, requests route through `window.folioDesktop.netRequest` to bypass CORS; on **Android APK**, traffic routes through `NativeHttp`; on **Web**, direct requests may be blocked by CORS — use desktop/Android or the offline `.zip` backup on the same page instead.
 
 </details>
 
@@ -298,8 +301,9 @@ Implements lightweight **AWS Signature V4** signing in pure TypeScript + Web Cry
 
 - **v1.1.0 (Released)**: Base macOS desktop app (Electron `.dmg`), iPhone / iPad viewport & safe-area adaptation, PWA offline reading cache, and Liquid Glass bottom navigation bar with adjustable opacity/blur intensity
 - **v1.2.0** — Windows x64 installer, dual-architecture macOS builds, Microsoft OneDrive and S3-compatible sync.
-- **v1.2.1** — Annotation shortcuts, pressure curves, stylus button mapping and pointer-centered zoom.
-- **v1.2.2 (source)** — Large PDFs load in chunks with continuous scrolling, thumbnail navigation and local cache controls. See GitHub Releases for available installers.
+- **v1.2.1 (Merged)** — Annotation keyboard shortcuts (input/IME guarded + `?`/`F1` help modal), stylus pressure curves & barrel button persistence, zero-rerender DOM `ref` hover cursor, pointer-centered zoom, and middle-button drag pan.
+- **v1.2.2 (Merged)** — Chunked loading for large PDFs (>4 MiB), continuous virtualized reading with off-screen canvas release, prioritized render queue, virtualized thumbnail sidebar with two-tier LRU cache (500 cap), and **More → Storage and data** cache controls.
+- **v1.2.3 (Current source)** — Hardened WebDAV sync (AES-GCM encrypted credential vault + Electron native channel), local scheduled & pre-restore snapshots (isolated payload store), and `.folio-pack` ecosystem packs (ZIP32 traversal preflight + SVG sanitization). Official installers are published on GitHub Releases.
 - **v1.3.0 (Planned)**: Journaling & annotation core tools upgrade — tape tool, sticky notes, virtual ruler, selective eraser & clear-by-type, plus dotted, Cornell, weekly, and monthly vector paper templates
 
 ---
@@ -313,22 +317,24 @@ folio/
 ├── build/                   # Desktop icons (icon.ico / icon.icns) & PWA / SW build helpers
 ├── docs/screenshots/        # README screenshots & demo GIF
 ├── electron/                # Electron main process, preload, network bridge & desktop tests
+├── public/                  # Static assets, offline pdfjs bundle & candidate version.json
 └── src/
     ├── config/              # Build-time version injection & open-source license list
     ├── db/                  # Dexie (IndexedDB) schema & types
     ├── features/
     │   ├── snap-solve/      # AI Problem Solver
-    │   ├── pdf-studio/      # Multi-format Document Studio & blank notebooks
+    │   ├── pdf-studio/      # Multi-format Document Studio, shortcuts/stylus & thumbnail cache
     │   ├── insights/        # Cross-note Insights
     │   ├── voice-studio/    # Voice notes & transcription
     │   ├── overview-card/   # Editable Overview Cards
+    │   ├── packs/           # .folio-pack ecosystem pack manager modal
     │   ├── vault/           # Mistakes & Notes Vault, offline ZIP backup
     │   ├── sync/            # BYOS Cloud Sync (Google Drive / WebDAV / OneDrive / S3)
     │   ├── settings/        # BYOK multi-slot API settings & billing guard
-    │   └── more/            # Theme, Liquid Glass, language & about page
+    │   └── more/            # Theme, Liquid Glass, language, storage/snapshots & about page
     ├── i18n/                # 5-language dictionaries & alignment tests
     ├── platform/            # Cross-platform transport, export & legacy WebView compat
-    ├── services/            # Backup serialization, sync registry & adapters
+    ├── services/            # Backup, sync adapters, snapshots, packs & privacy filters
     └── types/               # Shared contracts (incl. folioDesktop.d.ts)
 ```
 
