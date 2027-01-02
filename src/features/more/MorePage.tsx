@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -16,6 +16,7 @@ import {
   KeyRound,
   Monitor,
   Moon,
+  Package,
   ShieldCheck,
   Sun,
   UserRound,
@@ -43,7 +44,10 @@ import { SettingsPage } from '../settings/SettingsPage';
 import { SyncPage } from '../sync/SyncPage';
 import { OfflineSettings } from './OfflineSettings';
 import { ThumbnailStorageCard } from './ThumbnailStorageCard';
+import { SnapshotHistoryCard } from './SnapshotHistoryCard';
 import { GlassSettingsCard } from './GlassSettingsCard';
+
+const LazyPackManagerModal = lazy(() => import('../packs/PackManagerModal'));
 
 export type MoreSubView = 'home' | 'api' | 'sync';
 type MoreSectionId = 'appearance' | 'language' | 'api' | 'sync' | 'storage' | 'about';
@@ -79,6 +83,7 @@ export function MorePage({
   const { themeMode, setThemeMode } = useTheme();
   const { isLandscapeWide } = useViewportLayout();
   const [licensesOpen, setLicensesOpen] = useState(false);
+  const [packModalOpen, setPackModalOpen] = useState(false);
   const [mountedSubViews, setMountedSubViews] = useState<MoreSubView[]>(['home']);
   const [navDir, setNavDir] = useState<'forward' | 'back'>('forward');
   const [desktopSection, setDesktopSection] = useState<MoreSectionId>('appearance');
@@ -457,6 +462,31 @@ export function MorePage({
 
         <div className={showHomeCard('storage') ? 'space-y-4' : 'hidden'}>
           {isActive && subView === 'home' && showHomeCard('storage') && <ThumbnailStorageCard />}
+          {isActive && subView === 'home' && showHomeCard('storage') && (
+            <SnapshotHistoryCard onDataChanged={onDataChanged} />
+          )}
+          {isActive && subView === 'home' && showHomeCard('storage') && (
+            <section
+              data-testid="pack-storage-entry"
+              className="folio-card flex flex-col gap-3 rounded-3xl bg-[var(--surface-container)] p-4 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between sm:p-5"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                  <Package size={17} className="shrink-0 text-[var(--accent-primary)]" />
+                  <span>{t('pack.entryCardTitle')}</span>
+                </h2>
+                <p className="leading-relaxed">{t('pack.entryCardDesc')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPackModalOpen(true)}
+                className="inline-flex min-h-10 shrink-0 self-start items-center gap-1.5 rounded-full bg-[var(--accent-container)] px-4 font-medium text-[var(--accent-on-container)] transition hover:opacity-90 active:scale-[0.97] sm:self-auto"
+              >
+                <Package size={14} />
+                <span>{t('pack.entryBtn')}</span>
+              </button>
+            </section>
+          )}
           <OfflineSettings />
         </div>
 
@@ -692,6 +722,15 @@ export function MorePage({
       )}
         </div>
       </div>
+
+      {packModalOpen && (
+        <Suspense fallback={null}>
+          <LazyPackManagerModal
+            open={packModalOpen}
+            onClose={() => setPackModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

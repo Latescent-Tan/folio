@@ -170,4 +170,44 @@ describe('desktop network bridge', () => {
     await expect(netRequest({ url })).rejects.toThrow(/^ERR_SIZE$/);
     expect(cancel).toHaveBeenCalledOnce();
   });
+
+  it('allows PROPFIND and MKCOL without body and preserves 207/201 responses', async () => {
+    send.mockResolvedValueOnce(
+      new Response('<multistatus/>', {
+        status: 207,
+        statusText: 'Multi-Status',
+        headers: { 'Content-Type': 'application/xml' },
+      }),
+    );
+    const propRes = await netRequest({
+      url,
+      method: 'PROPFIND',
+      headers: { Authorization: 'Basic dXNlcjpwd2Q=', Depth: '0' },
+    });
+    expect(propRes.status).toBe(207);
+    expect(propRes.ok).toBe(true);
+    const sentProp = new Request(...send.mock.calls[0]);
+    expect(sentProp.method).toBe('PROPFIND');
+    expect(sentProp.headers.get('depth')).toBe('0');
+
+    send.mockResolvedValueOnce(new Response(null, { status: 201, statusText: 'Created' }));
+    const mkRes = await netRequest({
+      url,
+      method: 'MKCOL',
+      headers: { Authorization: 'Basic dXNlcjpwd2Q=' },
+    });
+    expect(mkRes.status).toBe(201);
+    expect(new Request(...send.mock.calls[1]).method).toBe('MKCOL');
+  });
+
+  it('rejects PROPFIND and MKCOL requests that include a body', async () => {
+    await expect(netRequest({ url, method: 'PROPFIND', body: '<prop/>' })).rejects.toThrow(
+      /^ERR_BODY$/,
+    );
+    await expect(netRequest({ url, method: 'MKCOL', body: 'x' })).rejects.toThrow(/^ERR_BODY$/);
+    await expect(
+      netRequest({ url, method: 'PROPFIND', body: new Uint8Array([1]) }),
+    ).rejects.toThrow(/^ERR_BODY$/);
+    expect(send).not.toHaveBeenCalled();
+  });
 });

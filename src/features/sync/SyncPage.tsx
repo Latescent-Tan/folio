@@ -10,9 +10,9 @@ import {
   Loader2,
   Save,
   ShieldCheck,
+  Unplug,
   Wifi,
 } from 'lucide-react';
-import { db } from '../../db/database';
 import type { SyncLocalConfig, SyncProviderId } from '../../db/types';
 import {
   SYNC_PROVIDERS,
@@ -27,6 +27,7 @@ import {
   parseAndValidateZipBundle,
 } from '../../services/sync/syncSerializer';
 import {
+  SYNC_BUNDLE_FILE_NAME,
   createDefaultSyncLocalConfig,
   type SyncEstimateStats,
 } from '../../services/sync/types';
@@ -35,8 +36,23 @@ import {
   checkPkceEnvironment,
   startGoogleDriveOAuth,
 } from '../../services/sync/providers/googleDriveProvider';
+import {
+  checkWebDavRemoteFile,
+  validateWebDavServerUrl,
+} from '../../services/sync/providers/webdavProvider';
+import {
+  buildWebDavCredentialBinding,
+  clearWebDavCredential,
+  getWebDavCredentialStorageMode,
+  loadAndMigrateSyncConfig,
+  saveSyncConfigWithoutWebDavPassword,
+  saveWebDavCredential,
+  type WebDavStorageMode,
+} from '../../services/sync/webdavCredentialStore';
 import { isNativeAndroid } from '../../platform/transport';
 import { formatSizeLabel } from '../../services/backup/zipBackupService';
+import { createCloudRestoreGuard } from '../../services/snapshots/restoreGuard';
+import { notifyDataRestored } from '../../services/snapshots/snapshotService';
 import { VaultBackupCard } from '../vault/VaultBackupCard';
 import { S3SyncCard } from './S3SyncCard';
 import { formatLocaleDate, useI18n, type TranslationKey } from '../../i18n';
@@ -45,6 +61,7 @@ import { OneDriveCard } from './OneDriveCard';
 type PendingSyncAction =
   | 'merge_upload'
   | 'overwrite_remote'
+  | 'full_backup_upload'
   | 'smart_merge_pull'
   | 'overwrite_local_pull';
 
@@ -61,6 +78,12 @@ const ACTION_KEYS: Record<
     title: 'sync.action.overwrite_remote.title',
     detail: 'sync.action.overwrite_remote.detail',
     btn: 'sync.action.overwrite_remote.btn',
+    danger: true,
+  },
+  full_backup_upload: {
+    title: 'sync.wd.action.full_backup.title',
+    detail: 'sync.wd.action.full_backup.detail',
+    btn: 'sync.wd.action.full_backup.btn',
     danger: true,
   },
   smart_merge_pull: {
@@ -102,25 +125,42 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
   const [estimate, setEstimate] = useState<SyncEstimateStats | null>(null);
   const [showSecret, setShowSecret] = useState(false);
   const [showWebDavPwd, setShowWebDavPwd] = useState(false);
+  const [webdavStorageMode, setWebdavStorageMode] = useState<WebDavStorageMode>(() =>
+    getWebDavCredentialStorageMode(),
+  );
+  const [webdavPwdBinding, setWebdavPwdBinding] = useState('');
   const [busyMsg, setBusyMsg] = useState('');
   const [notice, setNotice] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [corsBlockedMsg, setCorsBlockedMsg] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingSyncAction | null>(null);
+  const [pendingRemoteExists, setPendingRemoteExists] = useState(false);
+  const [webdavRestoreModalOpen, setWebdavRestoreModalOpen] = useState(false);
+  const [webdavRestoreMode, setWebdavRestoreMode] = useState<'smart_merge' | 'overwrite_local'>(
+    'smart_merge',
+  );
 
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const row = await db.appSettings.get('syncConfig');
-      const cfg = (row?.value as SyncLocalConfig | undefined) ?? createDefaultSyncLocalConfig();
-      if (!active) return;
-      setConfig({
-        ...createDefaultSyncLocalConfig(),
-        ...cfg,
-        googleDrive: { ...createDefaultSyncLocalConfig().googleDrive, ...cfg.googleDrive },
-        webdav: { ...createDefaultSyncLocalConfig().webdav, ...cfg.webdav },
-      });
-      setLoaded(true);
+      try {
+        const migrated = await loadAndMigrateSyncConfig();
+        if (!active) return;
+        setConfig(migrated.config);
+        setWebdavStorageMode(migrated.storageMode);
+        setWebdavPwdBinding(migrated.binding);
+        if (migrated.migratedFromLegacy) {
+          setNotice(
+            migrated.storageMode === 'encrypted_local'
+              ? t('sync.wd.migratedNotice')
+              : t('sync.wd.migratedSessionNotice'),
+          );
+        }
+      } catch {
+        if (active) setErrorMsg(t('sync.execError'));
+      } finally {
+        if (active) setLoaded(true);
+      }
     };
     void load();
     return () => {
@@ -147,94 +187,295 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
     if (loaded) void refreshEstimate(config.includeOriginalFiles);
   }, [loaded, config.includeOriginalFiles]);
 
-  const persistConfig = async (next: SyncLocalConfig, silent = false) => {
-    setConfig(next);
-    await db.appSettings.put({ key: 'syncConfig', value: next });
-    if (!silent) setNotice(t('sync.savedConfig'));
+  const getWebDavUrlValidationError = (serverUrl: string): string | null => {
+    if (!serverUrl.trim()) return null;
+    const check = validateWebDavServerUrl(serverUrl);
+    if (!check.ok) {
+      return t(`sync.wd.err.${check.errorCode}` as TranslationKey);
+    }
+    return null;
+  };
+
+  const persistConfig = async (
+    next: SyncLocalConfig,
+    silent = false,
+    options?: { persistWebDavPassword?: boolean },
+  ): Promise<boolean> => {
+    try {
+      // 严禁把含内嵌 userinfo、查询 token、片段或公网 HTTP 的非法 WebDAV URL 写入 appSettings
+      if (
+        (options?.persistWebDavPassword || next.activeProvider === 'webdav') &&
+        next.webdav.serverUrl.trim()
+      ) {
+        const urlErr = getWebDavUrlValidationError(next.webdav.serverUrl);
+        if (urlErr) {
+          setNotice('');
+          setErrorMsg(urlErr);
+          return false;
+        }
+      }
+
+      setConfig(next);
+      // 安全铁律：syncConfig 中永不写入 webdav.password 明文或非法 WebDAV URL
+      await saveSyncConfigWithoutWebDavPassword(next);
+      if (options?.persistWebDavPassword) {
+        if (next.webdav.password.length > 0) {
+          const saved = await saveWebDavCredential(
+            next.webdav.serverUrl,
+            next.webdav.username,
+            next.webdav.password,
+          );
+          setWebdavStorageMode(saved.mode);
+          setWebdavPwdBinding(saved.binding);
+          if (!silent) {
+            setNotice(
+              saved.mode === 'encrypted_local'
+                ? t('sync.savedConfig')
+                : t('sync.wd.sessionOnlyNote'),
+            );
+          }
+        } else {
+          // 用户清空密码并显式保存：立即清除旧凭据，避免刷新后读回旧密码
+          await clearWebDavCredential({ throwOnError: true });
+          setWebdavPwdBinding('');
+          if (!silent) setNotice(t('sync.savedConfig'));
+        }
+        return true;
+      }
+      if (!silent) setNotice(t('sync.savedConfig'));
+      return true;
+    } catch {
+      setNotice('');
+      setErrorMsg(t('sync.execError'));
+      return false;
+    }
+  };
+
+  const handleWebDavServerUrlChange = (nextUrl: string) => {
+    const nextBinding = buildWebDavCredentialBinding(nextUrl, config.webdav.username);
+    const hadPwd = config.webdav.password.length > 0;
+    const shouldClearPwd = hadPwd && (!webdavPwdBinding || nextBinding !== webdavPwdBinding);
+    setConfig((p) => ({
+      ...p,
+      webdav: {
+        ...p.webdav,
+        serverUrl: nextUrl,
+        password: shouldClearPwd ? '' : p.webdav.password,
+      },
+    }));
+    if (shouldClearPwd) {
+      setWebdavPwdBinding('');
+      setNotice('');
+      setErrorMsg(t('sync.wd.reenterPwdHint'));
+    }
+  };
+
+  const handleWebDavUsernameChange = (nextUsername: string) => {
+    const nextBinding = buildWebDavCredentialBinding(config.webdav.serverUrl, nextUsername);
+    const hadPwd = config.webdav.password.length > 0;
+    const shouldClearPwd = hadPwd && (!webdavPwdBinding || nextBinding !== webdavPwdBinding);
+    setConfig((p) => ({
+      ...p,
+      webdav: {
+        ...p.webdav,
+        username: nextUsername,
+        password: shouldClearPwd ? '' : p.webdav.password,
+      },
+    }));
+    if (shouldClearPwd) {
+      setWebdavPwdBinding('');
+      setNotice('');
+      setErrorMsg(t('sync.wd.reenterPwdHint'));
+    }
+  };
+
+  const handleWebDavPasswordChange = (nextPassword: string) => {
+    const nextBinding =
+      nextPassword.length > 0
+        ? buildWebDavCredentialBinding(config.webdav.serverUrl, config.webdav.username)
+        : '';
+    setWebdavPwdBinding(nextBinding);
+    setConfig((p) => ({
+      ...p,
+      webdav: { ...p.webdav, password: nextPassword },
+    }));
+  };
+
+  const handleDisconnectWebDav = async () => {
+    setNotice('');
+    setErrorMsg('');
+    setCorsBlockedMsg('');
+    try {
+      await clearWebDavCredential({ throwOnError: true });
+      const next: SyncLocalConfig = {
+        ...config,
+        webdav: {
+          serverUrl: '',
+          username: '',
+          password: '',
+          remotePath: '/Folio/',
+        },
+      };
+      await saveSyncConfigWithoutWebDavPassword(next);
+      setConfig(next);
+      setWebdavPwdBinding('');
+      setPendingAction(null);
+      setPendingRemoteExists(false);
+      setNotice(t('sync.wd.disconnected'));
+    } catch {
+      setNotice('');
+      setErrorMsg(t('sync.wd.disconnectFailed'));
+    }
+  };
+
+  const requestOverwriteAction = async (action: 'overwrite_remote' | 'full_backup_upload') => {
+    setNotice('');
+    setErrorMsg('');
+    setCorsBlockedMsg('');
+    setPendingRemoteExists(false);
+    try {
+      if (config.activeProvider === 'webdav' || action === 'full_backup_upload') {
+        const checkConfig: SyncLocalConfig = { ...config, activeProvider: 'webdav' };
+        const existsRes = await checkWebDavRemoteFile(checkConfig, SYNC_BUNDLE_FILE_NAME);
+        if (!existsRes.ok) {
+          if (existsRes.isCorsBlocked) setCorsBlockedMsg(existsRes.message);
+          else setErrorMsg(existsRes.message);
+          return;
+        }
+        setPendingRemoteExists(Boolean(existsRes.data?.exists));
+      }
+      setPendingAction(action);
+    } catch {
+      setErrorMsg(t('sync.execError'));
+    }
   };
 
   const handleTestConnection = async () => {
     setNotice('');
     setErrorMsg('');
     setCorsBlockedMsg('');
-    await persistConfig(config, true);
-    const provider = SYNC_PROVIDERS[config.activeProvider];
-    const providerName = t(PROVIDER_I18N_KEYS[config.activeProvider].name);
-    setBusyMsg(t('sync.testingConn', { name: providerName }));
-    const res = await provider.testConnection(config);
-    setBusyMsg('');
-    if (res.ok) {
-      setNotice(res.message);
-    } else if (res.isCorsBlocked) {
-      setCorsBlockedMsg(res.message);
-    } else {
-      setErrorMsg(res.message);
+    try {
+      const saved = await persistConfig(config, true, {
+        persistWebDavPassword: config.activeProvider === 'webdav',
+      });
+      if (!saved) return;
+      const provider = SYNC_PROVIDERS[config.activeProvider];
+      const providerName = t(PROVIDER_I18N_KEYS[config.activeProvider].name);
+      setBusyMsg(t('sync.testingConn', { name: providerName }));
+      const res = await provider.testConnection(config);
+      if (res.ok) {
+        setNotice(res.message);
+      } else if (res.isCorsBlocked) {
+        setCorsBlockedMsg(res.message);
+      } else {
+        setErrorMsg(res.message);
+      }
+    } catch {
+      setErrorMsg(t('sync.execError'));
+    } finally {
+      setBusyMsg('');
     }
   };
 
   const handleGoogleAuth = async () => {
     setNotice('');
     setErrorMsg('');
-    const res = await startGoogleDriveOAuth(config);
-    if (!res.ok) setErrorMsg(res.message);
+    try {
+      const res = await startGoogleDriveOAuth(config);
+      if (!res.ok) setErrorMsg(res.message);
+    } catch {
+      setErrorMsg(t('sync.execError'));
+    }
   };
 
   const handleDisconnectGoogle = async () => {
-    const next: SyncLocalConfig = {
-      ...config,
-      googleDrive: {
-        ...config.googleDrive,
-        accessToken: undefined,
-        refreshToken: undefined,
-        tokenExpiresAt: undefined,
-      },
-    };
-    await persistConfig(next, true);
-    setNotice(t('sync.gdDisconnected'));
+    setNotice('');
+    setErrorMsg('');
+    try {
+      const next: SyncLocalConfig = {
+        ...config,
+        googleDrive: {
+          ...config.googleDrive,
+          accessToken: undefined,
+          refreshToken: undefined,
+          tokenExpiresAt: undefined,
+        },
+      };
+      const saved = await persistConfig(next, true);
+      if (saved) setNotice(t('sync.gdDisconnected'));
+    } catch {
+      setErrorMsg(t('sync.execError'));
+    }
   };
 
   const executeSyncAction = async (action: PendingSyncAction) => {
     setPendingAction(null);
+    setPendingRemoteExists(false);
     setNotice('');
     setErrorMsg('');
     setCorsBlockedMsg('');
-    await persistConfig(config, true);
-    const provider = SYNC_PROVIDERS[config.activeProvider];
-    const providerName = t(PROVIDER_I18N_KEYS[config.activeProvider].name);
+    const effectiveProviderId: SyncProviderId =
+      action === 'full_backup_upload' ? 'webdav' : config.activeProvider;
+    const effectiveConfig: SyncLocalConfig =
+      effectiveProviderId === config.activeProvider
+        ? config
+        : { ...config, activeProvider: effectiveProviderId };
 
     try {
-      if (action === 'merge_upload' || action === 'overwrite_remote') {
+      const saved = await persistConfig(effectiveConfig, true, {
+        persistWebDavPassword: effectiveProviderId === 'webdav',
+      });
+      if (!saved) return;
+
+      const provider = SYNC_PROVIDERS[effectiveProviderId];
+      const providerName = t(PROVIDER_I18N_KEYS[effectiveProviderId].name);
+      const cloudGuard = createCloudRestoreGuard();
+
+      if (
+        action === 'merge_upload' ||
+        action === 'overwrite_remote' ||
+        action === 'full_backup_upload'
+      ) {
         setBusyMsg(t('sync.packing'));
+        const includeOriginalsForUpload =
+          action === 'full_backup_upload' ? true : effectiveConfig.includeOriginalFiles;
         let uploadBundle = await collectParsedBundleFromDb({
-          includeOriginalFiles: config.includeOriginalFiles,
+          includeOriginalFiles: includeOriginalsForUpload,
           sourceKind: 'cloud_sync',
         });
 
         if (action === 'merge_upload') {
           setBusyMsg(t('sync.pullingMerge'));
-          const pullRes = await provider.pullBundle(config);
+          const pullRes = await provider.pullBundle(effectiveConfig);
           if (pullRes.ok && pullRes.data) {
             const parsed = await parseAndValidateZipBundle(pullRes.data.blob);
-            if (parsed.valid && parsed.bundle) {
-              uploadBundle = mergeBundlesInMemory(uploadBundle, parsed.bundle);
-              await applyBundleToDatabase(uploadBundle, 'smart_merge');
-              onDataChanged();
+            if (!parsed.valid || !parsed.bundle) {
+              setErrorMsg(parsed.reason ?? t('sync.wd.mergePullBlocked'));
+              return;
             }
+            uploadBundle = mergeBundlesInMemory(uploadBundle, parsed.bundle);
+            try {
+              await cloudGuard.ensureProtectedOnce();
+            } catch {
+              setErrorMsg(t('snapshot.errorPreRestore'));
+              return;
+            }
+            await applyBundleToDatabase(uploadBundle, 'smart_merge');
+            notifyDataRestored('cloud_sync');
+            onDataChanged();
           } else if (pullRes.isCorsBlocked) {
-            setBusyMsg('');
             setCorsBlockedMsg(pullRes.message);
             return;
-          } else if (pullRes.httpStatus && pullRes.httpStatus !== 404) {
-            setBusyMsg('');
-            setErrorMsg(pullRes.message);
+          } else if (pullRes.httpStatus !== 404) {
+            // 除明确确认目标文件 404 外，远端不可读、断网、认证失败、重定向、损坏等一律阻止覆盖上传
+            setErrorMsg(pullRes.message || t('sync.wd.mergePullBlocked'));
             return;
           }
         }
 
         setBusyMsg(t('sync.uploading', { name: providerName }));
         const zipBlob = await encodeBundleToZipBlob(uploadBundle);
-        const pushRes = await provider.pushBundle(config, zipBlob);
-        setBusyMsg('');
+        const pushRes = await provider.pushBundle(effectiveConfig, zipBlob);
         if (!pushRes.ok) {
           if (pushRes.isCorsBlocked) setCorsBlockedMsg(pushRes.message);
           else setErrorMsg(pushRes.message);
@@ -245,17 +486,19 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
           action === 'merge_upload'
             ? t('sync.summaryMergeUpload', { size: sizeLabel })
             : t('sync.summaryOverwriteUpload', { size: sizeLabel });
-        await persistConfig({ ...config, lastSyncAt: Date.now(), lastSyncSummary: summary }, true);
+        await persistConfig(
+          { ...effectiveConfig, lastSyncAt: Date.now(), lastSyncSummary: summary },
+          true,
+        );
         setNotice(t('sync.pushSuccess', { msg: pushRes.message }));
-        await refreshEstimate(config.includeOriginalFiles);
+        await refreshEstimate(effectiveConfig.includeOriginalFiles);
         return;
       }
 
-      // 拉取
+      // 拉取（严格只读 GET）
       setBusyMsg(t('sync.pulling', { name: providerName }));
-      const pullRes = await provider.pullBundle(config);
+      const pullRes = await provider.pullBundle(effectiveConfig);
       if (!pullRes.ok || !pullRes.data) {
-        setBusyMsg('');
         if (pullRes.isCorsBlocked) setCorsBlockedMsg(pullRes.message);
         else setErrorMsg(pullRes.message);
         return;
@@ -263,13 +506,18 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
       setBusyMsg(t('sync.validating'));
       const parsed = await parseAndValidateZipBundle(pullRes.data.blob);
       if (!parsed.valid || !parsed.bundle) {
-        setBusyMsg('');
         setErrorMsg(parsed.reason ?? t('sync.bundleInvalid'));
         return;
       }
       const mode = action === 'smart_merge_pull' ? 'smart_merge' : 'overwrite_local';
+      try {
+        await cloudGuard.ensureProtectedOnce();
+      } catch {
+        setErrorMsg(t('snapshot.errorPreRestore'));
+        return;
+      }
       const report = await applyBundleToDatabase(parsed.bundle, mode);
-      setBusyMsg('');
+      notifyDataRestored('cloud_sync');
       const summary =
         mode === 'smart_merge'
           ? t('sync.summaryMergePull', {
@@ -282,17 +530,21 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
               notes: report.notesApplied,
               docs: report.documentsApplied,
             });
-      await persistConfig({ ...config, lastSyncAt: Date.now(), lastSyncSummary: summary }, true);
+      await persistConfig(
+        { ...effectiveConfig, lastSyncAt: Date.now(), lastSyncSummary: summary },
+        true,
+      );
       const missingTip =
         report.missingBlobDocs > 0
           ? t('sync.missingBlobTip', { n: report.missingBlobDocs })
           : '';
       setNotice(`${summary}${missingTip}${t('sync.keysPreserved')}`);
       onDataChanged();
-      await refreshEstimate(config.includeOriginalFiles);
-    } catch (err) {
+      await refreshEstimate(effectiveConfig.includeOriginalFiles);
+    } catch {
+      setErrorMsg(t('sync.execError'));
+    } finally {
       setBusyMsg('');
-      setErrorMsg(err instanceof Error ? err.message : t('sync.execError'));
     }
   };
 
@@ -301,6 +553,12 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
   const gdExpiresText = config.googleDrive.tokenExpiresAt
     ? formatLocaleDate(config.googleDrive.tokenExpiresAt, locale)
     : '';
+  const wdUrlCheck = validateWebDavServerUrl(config.webdav.serverUrl);
+  const wdIsLanHttp = Boolean(wdUrlCheck.ok && wdUrlCheck.isLanHttp);
+  const wdRemoteFilePath = `${(config.webdav.remotePath || '/Folio/').replace(/\/+$/, '')}/${SYNC_BUNDLE_FILE_NAME}`;
+  const hasWebDavConfig = Boolean(
+    config.webdav.serverUrl.trim() || config.webdav.username.trim() || config.webdav.password,
+  );
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -504,6 +762,23 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
               </p>
             </div>
 
+            <div className="space-y-2">
+              <div className="flex items-start gap-2 rounded-xl border border-[var(--divider-subtle)] bg-[var(--accent-container)]/40 px-3 py-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
+                <span>
+                  {webdavStorageMode === 'encrypted_local'
+                    ? t('sync.wd.localCryptoNote')
+                    : t('sync.wd.sessionOnlyNote')}
+                </span>
+              </div>
+              {wdIsLanHttp && (
+                <div className="flex items-start gap-2 rounded-xl border border-[var(--sem-warn-fg)]/25 bg-[var(--sem-warn-bg)] px-3 py-2 text-[11px] leading-relaxed text-[var(--sem-warn-fg)]">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{t('sync.wd.lanHttpWarn')}</span>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)]">
@@ -512,13 +787,9 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
                 <input
                   type="text"
                   value={config.webdav.serverUrl}
-                  onChange={(e) =>
-                    setConfig((p) => ({
-                      ...p,
-                      webdav: { ...p.webdav, serverUrl: e.target.value },
-                    }))
-                  }
+                  onChange={(e) => handleWebDavServerUrlChange(e.target.value)}
                   placeholder="https://dav.jianguoyun.com/dav/"
+                  autoComplete="off"
                   className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
                 />
               </div>
@@ -535,7 +806,8 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
                       webdav: { ...p.webdav, remotePath: e.target.value },
                     }))
                   }
-                  placeholder="/Folio"
+                  placeholder="/Folio/"
+                  autoComplete="off"
                   className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
                 />
               </div>
@@ -546,12 +818,7 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
                 <input
                   type="text"
                   value={config.webdav.username}
-                  onChange={(e) =>
-                    setConfig((p) => ({
-                      ...p,
-                      webdav: { ...p.webdav, username: e.target.value },
-                    }))
-                  }
+                  onChange={(e) => handleWebDavUsernameChange(e.target.value)}
                   placeholder={t('sync.wdUserPlaceholder')}
                   autoComplete="off"
                   className="mt-1 w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3 py-2 text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
@@ -565,12 +832,7 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
                   <input
                     type={showWebDavPwd ? 'text' : 'password'}
                     value={config.webdav.password}
-                    onChange={(e) =>
-                      setConfig((p) => ({
-                        ...p,
-                        webdav: { ...p.webdav, password: e.target.value },
-                      }))
-                    }
+                    onChange={(e) => handleWebDavPasswordChange(e.target.value)}
                     placeholder={t('sync.wdPwdPlaceholder')}
                     autoComplete="off"
                     className="w-full rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] py-2 pl-3 pr-9 font-mono text-xs focus:border-[var(--accent-primary)] focus:bg-[var(--surface-base)] focus:outline-none"
@@ -590,8 +852,10 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => void persistConfig(config)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)]"
+                onClick={() =>
+                  void persistConfig(config, false, { persistWebDavPassword: true })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--divider)] bg-[var(--surface-hover)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover-strong)]"
               >
                 <Save className="h-3.5 w-3.5" />
                 {t('sync.saveLocalBtn')}
@@ -605,6 +869,38 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
                 <Wifi className="h-3.5 w-3.5" />
                 {t('sync.testConnBtn')}
               </button>
+              <button
+                type="button"
+                disabled={Boolean(busyMsg)}
+                onClick={() => void requestOverwriteAction('full_backup_upload')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
+              >
+                <CloudUpload className="h-3.5 w-3.5" />
+                {t('sync.wd.uploadFullBtn')}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyMsg)}
+                onClick={() => {
+                  setWebdavRestoreMode('smart_merge');
+                  setWebdavRestoreModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-primary)]/35 bg-[var(--surface-container)] px-3.5 py-2 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-container)] disabled:opacity-60"
+              >
+                <CloudDownload className="h-3.5 w-3.5" />
+                {t('sync.wd.restoreBtn')}
+              </button>
+              {hasWebDavConfig && (
+                <button
+                  type="button"
+                  disabled={Boolean(busyMsg)}
+                  onClick={() => void handleDisconnectWebDav()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--sem-danger-fg)]/25 bg-[var(--sem-danger-bg)] px-3 py-2 text-xs text-[var(--sem-danger-fg)] disabled:opacity-60"
+                >
+                  <Unplug className="h-3.5 w-3.5" />
+                  {t('sync.wd.disconnectBtn')}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -616,6 +912,9 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
               {t('sync.corsWarnTitle')}
             </div>
             <p className="mt-1">{corsBlockedMsg}</p>
+            {config.activeProvider === 'webdav' && (
+              <p className="mt-1.5 text-[11px] opacity-90">{t('sync.wd.corsGuide')}</p>
+            )}
           </div>
         )}
 
@@ -669,7 +968,7 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
             <button
               type="button"
               disabled={Boolean(busyMsg)}
-              onClick={() => setPendingAction('overwrite_remote')}
+              onClick={() => void requestOverwriteAction('overwrite_remote')}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--sem-warn-fg)]/25 bg-[var(--sem-warn-bg)] px-3 py-2.5 text-xs font-medium text-[var(--sem-warn-fg)] hover:bg-[var(--sem-warn-bg)] disabled:opacity-60"
             >
               <CloudUpload className="h-4 w-4" />
@@ -735,22 +1034,32 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
       {pendingAction && (
         <div
           className="folio-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setPendingAction(null)}
+          onClick={() => {
+            setPendingAction(null);
+            setPendingRemoteExists(false);
+          }}
         >
           <div
             className="folio-glass w-full max-w-md rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-semibold text-[var(--text-primary)]">
-              {t(ACTION_KEYS[pendingAction].title)}
+              {pendingAction === 'overwrite_remote' && pendingRemoteExists
+                ? t('sync.wd.action.overwrite_exists.title')
+                : t(ACTION_KEYS[pendingAction].title)}
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              {t(ACTION_KEYS[pendingAction].detail)}
+              {pendingAction === 'overwrite_remote' && pendingRemoteExists
+                ? t('sync.wd.action.overwrite_exists.detail', { path: wdRemoteFilePath })
+                : t(ACTION_KEYS[pendingAction].detail, { path: wdRemoteFilePath })}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setPendingAction(null)}
+                onClick={() => {
+                  setPendingAction(null);
+                  setPendingRemoteExists(false);
+                }}
                 className="rounded-xl border border-[var(--divider)] px-3.5 py-2 text-xs text-[var(--text-primary)]"
               >
                 {t('common.cancel')}
@@ -765,6 +1074,81 @@ export function SyncPage({ oauthFeedback, onDataChanged }: SyncPageProps) {
                 }`}
               >
                 {t(ACTION_KEYS[pendingAction].btn)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WebDAV 恢复模式确认弹窗 */}
+      {webdavRestoreModalOpen && (
+        <div
+          className="folio-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setWebdavRestoreModalOpen(false)}
+        >
+          <div
+            className="folio-glass w-full max-w-md rounded-2xl bg-[var(--surface-container)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">
+              {t('sync.wd.restoreModal.title')}
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+              {t('sync.wd.restoreModal.detail')}
+            </p>
+            <div className="mt-3 space-y-2 text-xs">
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--surface-hover)] px-3 py-2">
+                <input
+                  type="radio"
+                  name="webdav-restore-mode"
+                  checked={webdavRestoreMode === 'smart_merge'}
+                  onChange={() => setWebdavRestoreMode('smart_merge')}
+                  className="accent-[var(--accent-primary)]"
+                />
+                <span className="text-[var(--text-primary)]">
+                  {t('sync.wd.restoreModal.modeMerge')}
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--surface-hover)] px-3 py-2">
+                <input
+                  type="radio"
+                  name="webdav-restore-mode"
+                  checked={webdavRestoreMode === 'overwrite_local'}
+                  onChange={() => setWebdavRestoreMode('overwrite_local')}
+                  className="accent-[var(--sem-danger-fg)]"
+                />
+                <span className="text-[var(--sem-danger-fg)]">
+                  {t('sync.wd.restoreModal.modeOverwrite')}
+                </span>
+              </label>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setWebdavRestoreModalOpen(false)}
+                className="rounded-xl border border-[var(--divider)] px-3.5 py-2 text-xs text-[var(--text-primary)]"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWebdavRestoreModalOpen(false);
+                  void executeSyncAction(
+                    webdavRestoreMode === 'overwrite_local'
+                      ? 'overwrite_local_pull'
+                      : 'smart_merge_pull',
+                  );
+                }}
+                className={`rounded-xl px-4 py-2 text-xs font-medium text-white ${
+                  webdavRestoreMode === 'overwrite_local'
+                    ? 'bg-[var(--sem-danger-fg)] hover:bg-[#7F1D1D]'
+                    : 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)]'
+                }`}
+              >
+                {webdavRestoreMode === 'overwrite_local'
+                  ? t('sync.wd.restoreModal.confirmOverwrite')
+                  : t('sync.wd.restoreModal.confirmMerge')}
               </button>
             </div>
           </div>

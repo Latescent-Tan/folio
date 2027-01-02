@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { readBlobAsArrayBuffer } from '../services/backup/blobCompat';
 
 /**
  * 分块安全转 Base64（每块 32 KB），避免大 PDF / ZIP 使用 String.fromCharCode(...bytes) 触发栈溢出。
@@ -74,7 +75,7 @@ export async function saveOrShareExportFile(params: {
     return { savedPath: safeName };
   }
 
-  const buffer = await params.blob.arrayBuffer();
+  const buffer = await readBlobAsArrayBuffer(params.blob);
   const base64Data = bytesToBase64Chunked(new Uint8Array(buffer));
 
   let savedToDocs = false;

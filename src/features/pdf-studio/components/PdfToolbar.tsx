@@ -111,6 +111,7 @@ interface PdfToolbarProps {
   onRedo: () => void;
   onTapeAction: (action: 'reveal_all' | 'cover_all' | 'clear_all') => void;
   onTriggerInsertImage: () => void;
+  onOpenPackManager?: () => void;
   onExportPdf: () => void;
   isExporting: boolean;
   /** V2b：区分 PDF 与非 PDF 导出按钮及低调排版提示 */
@@ -198,7 +199,11 @@ export function PdfToolbar(props: PdfToolbarProps) {
                 data-secondary={!quickTools.includes(t.id) || undefined}
                 onClick={() => {
                   if (t.id === 'image') {
-                    props.onTriggerInsertImage();
+                    if (props.onOpenPackManager) {
+                      props.onToolChange('image');
+                    } else {
+                      props.onTriggerInsertImage();
+                    }
                   } else if ((t.id === 'pen' || t.id === 'eraser') && props.tool === t.id) {
                     // 单手快速切换：再次点击已选中的书写笔/橡皮擦，自动退回抓手翻页模式
                     props.onToolChange('hand');
@@ -893,6 +898,29 @@ export function PdfToolbar(props: PdfToolbarProps) {
       {props.tool === 'text' && (
         <div className="border-t border-[var(--divider-subtle)] pt-2 text-xs text-[var(--text-secondary)]">
           在页面任意位置点击即可插入中文文本框，支持拖动对齐辅助线和点击小锁「锁定位置」防误触。
+        </div>
+      )}
+
+      {props.tool === 'image' && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--divider-subtle)] pt-2 text-xs text-[var(--text-secondary)]">
+          <span>{t('pack.studioStickerBarHint')}</span>
+          <button
+            type="button"
+            onClick={props.onTriggerInsertImage}
+            className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-container)] px-2.5 py-1 font-medium text-[var(--accent-on-container)]"
+          >
+            <ImagePlus className="h-3.5 w-3.5" />
+            {t('pack.studioUploadLocal')}
+          </button>
+          {props.onOpenPackManager && (
+            <button
+              type="button"
+              onClick={props.onOpenPackManager}
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 py-1 font-medium text-[var(--accent-on-primary)]"
+            >
+              {t('pack.studioStickerBtn')}
+            </button>
+          )}
         </div>
       )}
 

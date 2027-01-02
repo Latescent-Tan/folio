@@ -2,11 +2,13 @@ import Dexie from 'dexie';
 import JSZip from 'jszip';
 import { db, invalidatePdfSource, makePageKey, type StudyWorkbenchDB } from '../../db/database';
 import {
-  ERROR_REASONS, type AppSetting, type PdfDocumentRecord, type PdfPageAnnotationRecord, type PdfScratchpadRecord,
+  ERROR_REASONS, type PdfDocumentRecord, type PdfPageAnnotationRecord, type PdfScratchpadRecord,
 } from '../../db/types';
-import { SUPPORTED_LOCALES } from '../../i18n/types';
+import { sanitizePublicBundle } from '../../services/privacy/publicDataFilter';
+import { readBlobAsArrayBuffer } from '../../services/backup/blobCompat';
 import {
   applyBundleToDatabase,
+  assignSafeBlobPathsForBatch,
   collectParsedBundleFromDb,
   encodeBundleToZipBlob,
   mergeTimestampedRecord,
@@ -277,88 +279,8 @@ export async function getBackup(token: string, signal?: AbortSignal): Promise<Bl
   }
 }
 
-// AppSetting.value is opaque. Only accept public preferences of the expected shape.
-function isPublicPreference(row: AppSetting): boolean {
-  if (!row) return false;
-  const { key, value } = row;
-  const isColor = (color: unknown) => typeof color === 'string' && /^#[\da-f]{6}$/i.test(color);
-  switch (key) {
-    case 'appLocale': return SUPPORTED_LOCALES.some(({ code }) => value === code);
-    case 'appTheme': return value === 'system' || value === 'light' || value === 'dark';
-    case 'aiFollowUiLanguage': return typeof value === 'boolean';
-    case 'defaultSolveMode': return value === 'fast' || value === 'socratic';
-    case 'pressureSensitivity': return value === 'light' || value === 'standard' || value === 'firm';
-    case 'lastPenColor':
-    case 'lastHighlighterColor': return isColor(value);
-    case 'customSavedColors': return Array.isArray(value) && value.length <= 10 && value.every(isColor);
-    default: return false;
-  }
-}
-
-// Older imports can carry extra properties. Leave note text and original files intact.
-const PRIVATE_FIELD = /(?:apiKeys?|tokens?|passwords?|secrets?|credentials?|authorization|cookies?|clientId|codeVerifier|pkceVerifier|accessKey(?:Id)?|deviceId|syncConfig|slotConfigs|oauthPending|privateKeys?|secretKeys?|sessionKeys?|signingKeys?|encryptionKeys?|passphrase|bearer|sessionId|authorizationCode|authCode|cookieHeader|tempAuth)$/i;
-
-function hasPrivateUrl(value: string): boolean {
-  if (!/^(?:https?:)?\/\//i.test(value.trim())) return false;
-  try {
-    const url = new URL(value, 'https://local.invalid');
-    if (url.username || url.password) return true;
-    const credentials = /^(?:tempauth|sig|signature|access_token|refresh_token|id_token|authkey|api[_-]?key|x-amz-(?:signature|security-token|credential)|x-goog-(?:signature|credential))$/i;
-    for (const params of [url.searchParams, new URLSearchParams(url.hash.slice(1))]) {
-      if (params.has('state') && params.has('code')) return true;
-      for (const key of params.keys()) if (credentials.test(key)) return true;
-    }
-  } catch { return true; }
-  return false;
-}
-
-function stripPrivateFields<T>(value: T, depth = 0, urlContext = false): T {
-  if (urlContext && typeof value === 'string' && hasPrivateUrl(value)) return '' as T;
-  if (!value || typeof value !== 'object') return value;
-  if (depth > 32) throw new Error('invalidBackup');
-  // Copy only branches containing a private field. In particular, do not duplicate ink points.
-  if (Array.isArray(value)) {
-    let copy: unknown[] | undefined;
-    for (let i = 0; i < value.length; i++) {
-      const next = stripPrivateFields(value[i], depth + 1, urlContext);
-      if (next !== value[i]) (copy ??= value.slice())[i] = next;
-    }
-    return (copy ?? value) as T;
-  }
-  const record = value as Record<string, unknown>;
-  let copy: Record<string, unknown> | undefined;
-  for (const key of Object.keys(record)) {
-    if (PRIVATE_FIELD.test(key.replace(/[^a-z0-9]/gi, ''))) {
-      delete (copy ??= { ...record })[key];
-    } else {
-      const inRef = urlContext || /(?:url|uri|href|link|sourceRef)/i.test(key);
-      const next = stripPrivateFields(record[key], depth + 1, inRef);
-      if (next !== record[key]) (copy ??= { ...record })[key] = next;
-    }
-  }
-  return (copy ?? value) as T;
-}
-
 function sanitizeOneDriveBundle(bundle: ParsedSyncBundle): ParsedSyncBundle {
-  const { data, manifest, blobs } = bundle;
-  const safeData: SyncBundleData = {
-    mistakes: data.mistakes,
-    notes: data.notes,
-    pdfDocuments: data.pdfDocuments,
-    pdfPageAnnotations: data.pdfPageAnnotations,
-    pdfScratchpads: data.pdfScratchpads,
-    voiceNotes: data.voiceNotes,
-    overviewCards: data.overviewCards,
-    insightCards: data.insightCards,
-    safeAppSettings: (data.safeAppSettings ?? [])
-      .filter(isPublicPreference)
-      .map(({ key, value }) => ({ key, value })),
-  };
-  return {
-    manifest: { ...stripPrivateFields(manifest), includesApiKeys: false },
-    data: stripPrivateFields(safeData),
-    blobs,
-  };
+  return sanitizePublicBundle(bundle);
 }
 
 // Stored only in the ZIP. One digest per 1 MiB block keeps peak memory bounded
@@ -566,9 +488,7 @@ function checkZipEntry(entry: JSZip.JSZipObject, size: number, crc: number): Pro
 }
 
 function readBlob(blob: Blob): Promise<ArrayBuffer> {
-  return typeof blob.arrayBuffer === 'function'
-    ? blob.arrayBuffer()
-    : new Response(blob).arrayBuffer(); // WebView 70
+  return readBlobAsArrayBuffer(blob);
 }
 
 async function checkBackupZip(blob: Blob, signal?: AbortSignal): Promise<ArrayBuffer> {
@@ -872,6 +792,31 @@ export async function notebookReplacements(bundle: ParsedSyncBundle, targetDb = 
   return changes;
 }
 
+// Pre-flight conflict check executed before creating a pre-restore snapshot so
+// cancelled or conflicted restores never waste storage or rotate snapshots.
+export async function verifyOneDriveRestoreReady(
+  bundle: ParsedSyncBundle,
+  targetDb: StudyWorkbenchDB = db,
+  confirmed: ReadonlyMap<string, NotebookReplacement> = new Map(),
+  options: RestoreOptions = {},
+): Promise<void> {
+  requireActive(options);
+  const skipped = new Set(options.skipped);
+  const changes = await notebookReplacements(bundle, targetDb, options.signal);
+  requireActive(options);
+  for (const [uuid, decision] of changes) {
+    if (skipped.has(uuid)) continue;
+    const grant = confirmed.get(uuid);
+    if (!decision.canReplace || !grant?.canReplace || grant.reason !== decision.reason ||
+        grant.version !== decision.version || previewSources.get(grant) !== bundle) {
+      throw new Error('notebookConflict');
+    }
+  }
+  for (const uuid of confirmed.keys()) {
+    if (!changes.get(uuid)?.canReplace || skipped.has(uuid)) throw new Error('notebookConflict');
+  }
+}
+
 // All decisions are per document. Never mix a skipped document with its remote
 // annotations or drafts, or silently accept a different decision after preview.
 export async function applyOneDriveRestore(
@@ -967,12 +912,37 @@ export async function applyOneDriveRestore(
         documents.push(doc);
       }
       requireActive(options);
+      const reindexEntries = documents.map((doc) => ({
+        doc,
+        blob: !doc.deletedAt && doc.hasBlob && doc.blobPath ? blobs[doc.blobPath] ?? null : null,
+        sourceBlobPath: doc.blobPath,
+      }));
+      const reindexedPaths = assignSafeBlobPathsForBatch(reindexEntries).paths;
+      const reindexedBlobs: Record<string, Blob> = {};
+      const reindexedDocs: SerializedPdfDocumentRecord[] = reindexEntries.map((entry, idx) => {
+        const nextPath = reindexedPaths[idx];
+        if (entry.blob && nextPath) {
+          reindexedBlobs[nextPath] = entry.blob;
+          return {
+            ...entry.doc,
+            blobPath: nextPath,
+            hasBlob: true,
+            missingOriginalBlob: false,
+          };
+        }
+        return {
+          ...entry.doc,
+          blobPath: undefined,
+          hasBlob: false,
+          missingOriginalBlob: !entry.doc.deletedAt,
+        };
+      });
       const data = {
-        ...bundle.data, pdfDocuments: documents,
+        ...bundle.data, pdfDocuments: reindexedDocs,
         pdfPageAnnotations: bundle.data.pdfPageAnnotations.filter((p) => !excluded.has(p.docUuid)),
         pdfScratchpads: bundle.data.pdfScratchpads.filter((p) => !excluded.has(p.docUuid)),
       };
-      const report = await applyBundleToDatabase({ ...bundle, data, blobs }, 'smart_merge', targetDb);
+      const report = await applyBundleToDatabase({ ...bundle, data, blobs: reindexedBlobs }, 'smart_merge', targetDb);
       // Older clients read rows without checking deletedAt. Clear only the
       // display fields of winning tombstones, retaining their merge timestamps.
       const touched = bundle.data.pdfDocuments.map((d) => d.uuid)

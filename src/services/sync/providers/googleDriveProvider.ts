@@ -8,6 +8,10 @@ import {
   type SyncProvider,
   type SyncProviderCallResult,
 } from '../types';
+import {
+  saveSyncConfigWithoutWebDavPassword,
+  stripWebDavPassword,
+} from '../webdavCredentialStore';
 
 /** Android OAuth 自定义回调协议：com.latescent.folio://oauth/callback */
 export const ANDROID_OAUTH_REDIRECT_URI = 'com.latescent.folio://oauth/callback';
@@ -118,7 +122,7 @@ export async function startGoogleDriveOAuth(config: SyncLocalConfig): Promise<{
     createdAt: Date.now(),
   };
   await db.appSettings.put({ key: OAUTH_PENDING_KEY, value: pending });
-  await db.appSettings.put({ key: 'syncConfig', value: config });
+  await saveSyncConfigWithoutWebDavPassword(config);
 
   const authUrl = buildGoogleAuthUrl({
     clientId,
@@ -238,9 +242,8 @@ export async function handleGoogleOAuthCallbackUrl(rawUrl: string): Promise<{
   });
 
   if (res.ok && res.accessToken) {
-    await db.appSettings.put({
-      key: 'syncConfig',
-      value: {
+    await saveSyncConfigWithoutWebDavPassword(
+      stripWebDavPassword({
         ...cfg,
         googleDrive: {
           ...cfg.googleDrive,
@@ -248,8 +251,8 @@ export async function handleGoogleOAuthCallbackUrl(rawUrl: string): Promise<{
           refreshToken: res.refreshToken ?? cfg.googleDrive.refreshToken,
           tokenExpiresAt: Date.now() + (res.expiresIn ?? 3600) * 1000,
         },
-      } satisfies SyncLocalConfig,
-    });
+      } satisfies SyncLocalConfig),
+    );
   }
   return { handled: true, ok: res.ok, message: res.message };
 }

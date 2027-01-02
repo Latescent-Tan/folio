@@ -293,6 +293,10 @@ export interface PdfDocumentRecord {
   isExperimental?: boolean;
   /* === V3 空白手写笔记本纸张模板 === */
   notebookTemplate?: PaperTemplateType;
+  /* === v8 素材包笔记本轻量元数据（绝不复制大体积 base64 进文档行） === */
+  hasNotebookCover?: boolean;
+  notebookTemplateIsImage?: boolean;
+  notebookTemplateLabel?: string;
   /* === V4 同步缺原文件占位标志（仅同步了元信息与批注时为 true） === */
   missingOriginalBlob?: boolean;
 }
@@ -308,6 +312,54 @@ export interface PdfThumbnailRecord {
   image: Blob;
   byteSize: number;
   lastAccessedAt: number;
+}
+
+/* ==================== v7：本机快照与公共恢复保护（绝不嵌套进备份/同步包） ==================== */
+
+export type LocalSnapshotReason = 'manual' | 'auto' | 'pre-restore';
+
+export interface LocalSnapshotSummary {
+  docCount: number;
+  noteCount: number;
+  mistakeCount: number;
+}
+
+/** 轻量索引记录：打开设置页列表时绝不加载大体积 ZIP/PDF Blob */
+export interface LocalSnapshotRecord {
+  id: string;
+  createdAt: number;
+  reason: LocalSnapshotReason;
+  sizeBytes: number;
+  summary: LocalSnapshotSummary;
+  /** 仅自动每日快照写入，格式为本机时区 YYYY-MM-DD */
+  localDateKey?: string;
+}
+
+/** 与 localSnapshots 按 id 关联的独立负载表，存储标准全量 ZIP Blob */
+export interface LocalSnapshotPayloadRecord {
+  id: string;
+  payload: Blob;
+}
+
+/* ==================== v8：.folio-pack 独立素材库（不参与备份、同步、快照与缓存清理） ==================== */
+
+export type PackAssetKind = 'template' | 'elements' | 'cover';
+
+export type PackManifestType = PackAssetKind | 'mixed';
+
+export interface PackAssetRecord {
+  id: string;
+  kind: PackAssetKind;
+  name: string;
+  normalizedName: string;
+  mime: string;
+  blob: Blob;
+  createdAt: number;
+  sourcePackName?: string;
+  width?: number;
+  height?: number;
+  /** 仅 JSON 静态内置模板描述使用 */
+  builtinTemplate?: PaperTemplateType;
 }
 
 /* ==================== V4：福至心灵（跨笔记与错题关联洞察） ==================== */

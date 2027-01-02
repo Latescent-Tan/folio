@@ -3,6 +3,8 @@ import { Cloud, CloudDownload, CloudUpload, ExternalLink, Link2, Loader2, Unlink
 import { formatLocaleDate, LOCALE_DICTIONARIES, useI18n, type TranslationKey } from '../../i18n';
 import { registerBackHandler } from '../../platform/backHandler';
 import { formatSizeLabel } from '../../services/backup/zipBackupService';
+import { createCloudRestoreGuard } from '../../services/snapshots/restoreGuard';
+import { notifyDataRestored } from '../../services/snapshots/snapshotService';
 import type { ParsedSyncBundle } from '../../services/sync/types';
 import type { NotebookReplacement } from './onedriveClient';
 import {
@@ -459,7 +461,7 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
     if (!preview) return;
     void perform('merge', async (signal) => {
       setPreview(null);
-      const { applyOneDriveRestore } = await import('./onedriveClient');
+      const { applyOneDriveRestore, verifyOneDriveRestoreReady } = await import('./onedriveClient');
       const confirmed = new Map<string, NotebookReplacement>();
       const skipped = new Set<string>();
       for (const [uuid, choice] of preview.replacements) {
@@ -469,9 +471,22 @@ export function OneDriveCard({ onDataChanged }: { onDataChanged: () => void }) {
       const isCurrent = () => sameConnection(preview.owner);
       if (preview.bundle.data.pdfDocuments.some((doc) => !skipped.has(doc.uuid))) await ensureReadersClosed(signal);
       if (signal.aborted || !isCurrent()) throw new Error('expired');
+      // Verify conflicts and cancellation before creating a pre-restore snapshot,
+      // and create the snapshot outside applyOneDriveRestore's outer rw transaction.
+      await verifyOneDriveRestoreReady(preview.bundle, undefined, confirmed, {
+        skipped, signal, isCurrent,
+      });
+      const cloudGuard = createCloudRestoreGuard();
+      try {
+        await cloudGuard.ensureProtectedOnce();
+      } catch {
+        throw new Error('snapshotFailed');
+      }
+      if (signal.aborted || !isCurrent()) throw new Error('cancelled');
       const result = await applyOneDriveRestore(preview.bundle, undefined, confirmed, {
         skipped, signal, isCurrent, checkReaders: () => ensureReadersClosed(signal),
       });
+      notifyDataRestored('cloud_sync');
       onDataChanged();
       setMissingDocs(result.missingBlobDocs);
       setSkippedDocs(result.skippedDocs);

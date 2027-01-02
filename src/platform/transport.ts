@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { base64ToBytes, bytesToBase64Chunked } from './fileExport';
+import { readBlobAsArrayBuffer } from '../services/backup/blobCompat';
 
 /**
  * 跨平台网络请求适配层（Transport Adapter）
@@ -178,7 +179,7 @@ export function buildResponseFromNativeResult(
 
 async function writeTempCacheBlob(blob: Blob, ext = 'bin'): Promise<{ absPath: string; relPath: string }> {
   const relPath = `http_tmp/req_${Date.now()}_${Math.random().toString(16).slice(2, 8)}.${ext}`;
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const bytes = new Uint8Array(await readBlobAsArrayBuffer(blob));
   const written = await Filesystem.writeFile({
     path: relPath,
     data: bytesToBase64Chunked(bytes),
@@ -254,7 +255,7 @@ async function nativeAndroidFetch(
               contentType,
             });
           } else {
-            const bytes = new Uint8Array(await val.arrayBuffer());
+            const bytes = new Uint8Array(await readBlobAsArrayBuffer(val));
             parts.push({
               name: key,
               kind: 'base64',
@@ -278,7 +279,7 @@ async function nativeAndroidFetch(
         payload.body = tmp.absPath;
         payload.contentType = contentType;
       } else {
-        const bytes = new Uint8Array(await body.arrayBuffer());
+        const bytes = new Uint8Array(await readBlobAsArrayBuffer(body));
         payload.bodyType = 'base64';
         payload.body = bytesToBase64Chunked(bytes);
         payload.contentType = contentType;

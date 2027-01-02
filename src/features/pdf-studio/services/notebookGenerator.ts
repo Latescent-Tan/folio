@@ -1,5 +1,6 @@
 import { PDFDocument, rgb } from 'pdf-lib';
 import type { PaperTemplateType } from '../../../db/types';
+import { readBlobAsArrayBuffer } from '../../../services/backup/blobCompat';
 
 const PAGE_W = 595;
 const PAGE_H = 842; // 标准 A4 纵向逻辑尺寸
@@ -215,7 +216,7 @@ export async function appendNotebookPageBlob(
   existingBlob: Blob,
   template: PaperTemplateType,
 ): Promise<{ blob: Blob; pageCount: number; fileSizeKB: number }> {
-  const srcBytes = await existingBlob.arrayBuffer();
+  const srcBytes = await readBlobAsArrayBuffer(existingBlob);
   const doc = await PDFDocument.load(srcBytes);
   drawTemplatePage(doc, template);
   const bytes = await doc.save();
@@ -227,11 +228,56 @@ export async function appendNotebookPageBlob(
   };
 }
 
+/**
+ * Append a new blank page to any notebook PDF:
+ * - For built-in / JSON templates: draws the vector template page.
+ * - For image template notebooks: reuses an existing body page from the PDF itself
+ *   (skipping page 0 when hasCover is true). Annotations live in IndexedDB separately,
+ *   so copying the PDF page never duplicates ink.
+ * - Edge case (only cover page remains): never duplicates the cover; appends a clean
+ *   blank lined page and reports fallbackUsed = true.
+ */
+export async function appendNotebookPageFromPdfBlob(
+  existingBlob: Blob,
+  options: {
+    template?: PaperTemplateType;
+    isImageTemplate?: boolean;
+    hasCover?: boolean;
+  },
+): Promise<{ blob: Blob; pageCount: number; fileSizeKB: number; fallbackUsed: boolean }> {
+  const srcBytes = await readBlobAsArrayBuffer(existingBlob);
+  const doc = await PDFDocument.load(srcBytes);
+  const count = doc.getPageCount();
+  let fallbackUsed = false;
+
+  if (options.isImageTemplate) {
+    const bodyIndex = options.hasCover ? 1 : 0;
+    if (count > bodyIndex) {
+      const [copied] = await doc.copyPages(doc, [bodyIndex]);
+      doc.addPage(copied);
+    } else {
+      fallbackUsed = true;
+      drawTemplatePage(doc, options.template ?? 'lined');
+    }
+  } else {
+    drawTemplatePage(doc, options.template ?? 'lined');
+  }
+
+  const bytes = await doc.save();
+  const blob = new Blob([bytes.slice().buffer], { type: 'application/pdf' });
+  return {
+    blob,
+    pageCount: doc.getPageCount(),
+    fileSizeKB: Math.max(1, Math.round(blob.size / 1024)),
+    fallbackUsed,
+  };
+}
+
 export async function removeNotebookPageBlob(
   existingBlob: Blob,
   pageIndexZeroBased: number,
 ): Promise<{ blob: Blob; pageCount: number; fileSizeKB: number }> {
-  const srcBytes = await existingBlob.arrayBuffer();
+  const srcBytes = await readBlobAsArrayBuffer(existingBlob);
   const doc = await PDFDocument.load(srcBytes);
   const count = doc.getPageCount();
   if (count <= 1) {

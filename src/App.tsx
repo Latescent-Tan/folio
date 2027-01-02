@@ -39,9 +39,11 @@ import {
   consumeGoogleOAuthCallbackIfPresent,
   handleGoogleOAuthCallbackUrl,
 } from './services/sync/providers/googleDriveProvider';
+import { migrateLegacyWebDavPasswordIfPresent } from './services/sync/webdavCredentialStore';
 import { dispatchBackHandlers, registerBackHandler } from './platform/backHandler';
 import { useViewportLayout } from './hooks/useViewportLayout';
 import { useDockDrag } from './hooks/useDockDrag';
+import { useDailySnapshotScheduler } from './hooks/useDailySnapshotScheduler';
 import { LiquidOptics } from './components/LiquidOptics';
 import { DockSymbol } from './components/DockSymbol';
 import { useI18n, type TranslationKey } from './i18n';
@@ -136,6 +138,11 @@ export function App() {
   const [exitToast, setExitToast] = useState(false);
   const lastBackPressRef = useRef(0);
   const activeTabRef = useRef<PrimaryTabId>('snap');
+  const {
+    autoSnapshotFailed,
+    retry: retryDailySnapshot,
+    dismissError: dismissSnapshotError,
+  } = useDailySnapshotScheduler(ready);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -178,6 +185,8 @@ export function App() {
 
   useEffect(() => {
     void ensureDefaultConfigs().then(async () => {
+      // 应用启动即幂等迁移旧版明文 WebDAV 密码（原子事务仅清除 webdav.password，不覆盖并发 OAuth）
+      await migrateLegacyWebDavPasswordIfPresent();
       const cb = await consumeGoogleOAuthCallbackIfPresent();
       if (cb.handled) {
         setOauthFeedback({ ok: cb.ok, message: cb.message });
@@ -889,6 +898,35 @@ export function App() {
         onClose={() => setBillingAlert(null)}
         onSwitchToFallback={handleSwitchToFallback}
       />
+
+      {autoSnapshotFailed && (
+        <div
+          role="alert"
+          style={{
+            bottom: isLandscapeWide
+              ? 'calc(1.25rem + var(--safe-bottom))'
+              : 'calc(5rem + var(--safe-bottom))',
+          }}
+          className="folio-glass fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl bg-[var(--sem-warn-bg)] px-4 py-2.5 text-xs text-[var(--sem-warn-fg)] shadow-lg"
+        >
+          <span>{t('snapshot.lastAutoFailed')}</span>
+          <button
+            type="button"
+            onClick={() => void retryDailySnapshot()}
+            className="min-h-8 shrink-0 rounded-full bg-[var(--surface-container)] px-3 font-medium text-[var(--sem-warn-fg)]"
+          >
+            {t('snapshot.retryBtn')}
+          </button>
+          <button
+            type="button"
+            onClick={dismissSnapshotError}
+            className="min-h-8 shrink-0 rounded-full px-2 text-[var(--sem-warn-fg)]/80"
+            aria-label={t('common.close')}
+          >
+            {t('common.close')}
+          </button>
+        </div>
+      )}
 
       <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
       <OfflineUpdateNotice />
